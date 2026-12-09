@@ -72,7 +72,7 @@ class RobotCommands:
         self.finished.clear()
         self.worker = threading.Thread(target=self.stream_targets, args=(hz,), daemon=True)
         self.worker.start()
-        print(f"伺服目标发送频率：{hz:g} Hz；当前保持原关节角。", flush=True)
+        print(f"设定伺服目标发送频率：{hz:g} Hz；当前保持原关节角。", flush=True)
 
     def stream_targets(self, hz):
         deadline = time.perf_counter()
@@ -114,19 +114,19 @@ class RobotCommands:
         self.request("GrpStop", 0)
 
 
-def main():
+def main(*, default_ip="192.168.0.10", default_port=10003, description=__doc__):
     parser = argparse.ArgumentParser(
-        description=__doc__, epilog=HELP, formatter_class=argparse.RawDescriptionHelpFormatter
+        description=description, epilog=HELP, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--ip", default="192.168.0.10")
-    parser.add_argument("--port", type=int, default=10003)
+    parser.add_argument("--ip", default=default_ip)
+    parser.add_argument("--port", type=int, default=default_port)
     args = parser.parse_args()
     robot = RobotCommands(args.ip, args.port)
     print(f"已连接：{args.ip}:{args.port}")
     print(HELP)
     try:
         while True:
-            words = input("10003> ").replace(",", " ").split()
+            words = input(f"{args.port}> ").replace(",", " ").split()
             if not words:
                 continue
             command, *params = words
