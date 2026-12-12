@@ -1,17 +1,33 @@
-"""ChArUco board generation and read-only RealSense / E05-Pro hand-eye calibration."""
+"""ChArUco 标定板生成 + 手眼标定（腕部：眼在手上；全局：眼在手外）。
+
+    python -m dragonclaw.calib.charuco board                       生成 A4 标定板
+    sudo "$(which python)" -m dragonclaw.calib.charuco wrist       腕部相机标定（D456）
+    sudo "$(which python)" -m dragonclaw.calib.charuco global --serial 全局相机序列号
+
+按键：空格 保存一组 | S 求解并保存 | V 打印 0 号角点在基座下的坐标 | Esc 退出
+"""
 
 import argparse
 from datetime import datetime
 import json
+import os
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import cv2
 import numpy as np
-from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
 import yaml
 
+WRIST_SERIAL = "336222301008"   # D456
+ROBOT_IP = "192.168.0.10"
+HELD_OUT = 5                    # 最后 5 组不参与求解，只用来检查
+
+# board 和 wrist 使用 ChArUco_Wrist_A4_7x5_20mm.pdf，全局相机沿用原板。
+WRIST_BOARD = dict(squares_x=7, squares_y=5, square_mm=20.0, marker_mm=15.0, dictionary="DICT_5X5_100")
+GLOBAL_BOARD = dict(squares_x=7, squares_y=5, square_mm=30.0, marker_mm=22.0, dictionary="DICT_5X5_50")
+
+
+# ---------------- 通用小工具 ----------------
 
 def transform(rotation, translation):
     matrix = np.eye(4)
@@ -20,54 +36,33 @@ def transform(rotation, translation):
     return matrix
 
 
-def solve_handeye(mode, base_flange, camera_board):
-    robot = [np.linalg.inv(t) for t in base_flange] if mode == "global" else base_flange
-    rotation, translation = cv2.calibrateHandEye(
-        [t[:3, :3] for t in robot],
-        [t[:3, 3:4] for t in robot],
-        [t[:3, :3] for t in camera_board],
-        [t[:3, 3:4] for t in camera_board],
-        method=cv2.CALIB_HAND_EYE_PARK,
-    )
-    return transform(rotation, translation)
+def give_back_to_user(path):
+    """用 sudo 运行时，把新建的文件/目录还给当前用户，之后不用 sudo 也能改。"""
+    if "SUDO_UID" in os.environ:
+        os.chown(path, int(os.environ["SUDO_UID"]), int(os.environ["SUDO_GID"]))
 
 
-def fixed_board_transforms(mode, base_flange, camera_board, extrinsic):
-    robot = [np.linalg.inv(t) for t in base_flange] if mode == "global" else base_flange
-    return [g @ extrinsic @ c for g, c in zip(robot, camera_board)]
+def make_directory(path):
+    """创建缺少的目录，只调整新建目录的所有者。"""
+    path = Path(path)
+    if not path.exists():
+        make_directory(path.parent)
+        path.mkdir()
+        give_back_to_user(path)
 
 
-def validation_report(mode, base_flange, camera_board, extrinsic, held_out=5):
-    fixed = fixed_board_transforms(mode, base_flange, camera_board, extrinsic)
-    training = fixed[:-held_out]
-    reference_position = np.mean([t[:3, 3] for t in training], axis=0)
-    reference_rotation = Rotation.from_matrix(
-        np.stack([t[:3, :3] for t in training])
-    ).mean()
-    position_errors = [
-        float(np.linalg.norm(t[:3, 3] - reference_position)) for t in fixed[-held_out:]
-    ]
-    angle_errors = [
-        float(np.degrees(
-            (reference_rotation.inv() * Rotation.from_matrix(t[:3, :3])).magnitude()
-        ))
-        for t in fixed[-held_out:]
-    ]
-    return {
-        "held_out_count": held_out,
-        "position_errors_mm": position_errors,
-        "rotation_errors_deg": angle_errors,
-        "max_position_error_mm": max(position_errors),
-        "max_rotation_error_deg": max(angle_errors),
-    }
+def write_text(path, text):
+    path = Path(path)
+    path.write_text(text, encoding="utf-8")
+    give_back_to_user(path)
 
+
+# ---------------- 标定板 ----------------
 
 def board_parameters(args):
     return {
-        "squares_x": args.squares_x,
-        "squares_y": args.squares_y,
-        "square_mm": args.square_mm,
-        "marker_mm": args.marker_mm,
+        "squares_x": args.squares_x, "squares_y": args.squares_y,
+        "square_mm": args.square_mm, "marker_mm": args.marker_mm,
         "dictionary": args.dictionary,
     }
 
@@ -89,20 +84,20 @@ def generate_board(args):
     board = make_board(args)
     width_mm = args.squares_x * args.square_mm
     height_mm = args.squares_y * args.square_mm
-    image = board.generateImage((round(width_mm * 10), round(height_mm * 10)))
-    destination = Path(args.output)
-    destination.mkdir(parents=True, exist_ok=True)
-    cv2.imwrite(str(destination / "charuco.png"), image)
-    pdf = canvas.Canvas(str(destination / "charuco.pdf"), pagesize=landscape(A4))
     page_width, page_height = landscape(A4)
     if width_mm * mm > page_width - 20 * mm or height_mm * mm > page_height - 30 * mm:
-        raise ValueError("Board is too large for landscape A4; use a larger paper layout.")
+        raise ValueError("标定板超出 A4 横向页面，请减小格数或方格尺寸。")
+    image = board.generateImage((round(width_mm * 10), round(height_mm * 10)))
+    destination = Path(args.output)
+    make_directory(destination)
+    cv2.imwrite(str(destination / "charuco.png"), image)
+    give_back_to_user(destination / "charuco.png")
+
+    pdf = canvas.Canvas(str(destination / "charuco.pdf"), pagesize=landscape(A4))
     pdf.drawImage(
         ImageReader(Image.fromarray(image)),
-        (page_width - width_mm * mm) / 2,
-        (page_height - height_mm * mm) / 2,
-        width=width_mm * mm,
-        height=height_mm * mm,
+        (page_width - width_mm * mm) / 2, (page_height - height_mm * mm) / 2,
+        width=width_mm * mm, height=height_mm * mm,
     )
     pdf.setFont("Helvetica", 9)
     pdf.drawString(
@@ -110,25 +105,27 @@ def generate_board(args):
         f"ChArUco {args.squares_x}x{args.squares_y}; square {args.square_mm:g} mm; "
         f"marker {args.marker_mm:g} mm; {args.dictionary}; print at 100%",
     )
-    x, y = 30 * mm, 15 * mm
+    x, y = 30 * mm, 15 * mm                       # 100 mm 标尺，打印后用尺子核对
     pdf.line(x, y, x + 100 * mm, y)
     for end in (x, x + 100 * mm):
         pdf.line(end, y - 2 * mm, end, y + 2 * mm)
     pdf.drawString(x, y + 3 * mm, "100 mm")
     pdf.save()
-    (destination / "board.json").write_text(
-        json.dumps(board_parameters(args), indent=2) + "\n", encoding="utf-8"
-    )
-    print(f"Print at actual size: {destination / 'charuco.pdf'}")
-    print(f"Pattern area: {width_mm:g} x {height_mm:g} mm")
+    give_back_to_user(destination / "charuco.pdf")
+    write_text(destination / "board.json", json.dumps(board_parameters(args), indent=2) + "\n")
+    print(f"已生成：{destination / 'charuco.pdf'}（A4 横向、100% 实际大小打印）")
+    print(f"图案区域：{width_mm:g} × {height_mm:g} mm")
 
+
+# ---------------- 机械臂 ----------------
 
 def read_base_flange(cps):
+    """法兰在基座下的 4×4 位姿（mm）。用零 TCP、零 UCS 做正运动学，不受示教器当前 TCP 影响。"""
     def read(function, *args):
         values = []
         code = function(*args, values)
         if code:
-            raise RuntimeError(f"{function.__name__}: robot error {code}")
+            raise RuntimeError(f"{function.__name__} 失败，错误码 {code}")
         return [float(value) for value in values]
 
     joints = read(cps.HRIF_ReadActJointPos, 0, 0)
@@ -137,50 +134,99 @@ def read_base_flange(cps):
     return transform(Rotation.from_quat([x, y, z, w]).as_matrix(), pose[:3])
 
 
+# ---------------- 看板子：求板子在相机里的位姿 ----------------
+
 def estimate_board(rs, intrinsics, board, detector, image):
+    """返回 (T_camera_board, 重投影误差px, 角点, 编号)；看不到足够角点时返回 None。
+
+    先用 RealSense 自己的去畸变公式把角点变成“无畸变像素”，再交给 OpenCV solvePnP，
+    这样不用关心 D456 彩色镜头的畸变模型（Inverse Brown-Conrady）和 OpenCV 是否一致。
+    """
     corners, ids, _, _ = detector.detectBoard(image)
     if ids is None or len(ids) < 6 or board.checkCharucoCornersCollinear(ids):
         return None
     object_points, image_points = board.matchImagePoints(corners, ids)
     object_points = object_points.reshape(-1, 3).astype(np.float64)
-    image_points = image_points.reshape(-1, 2).astype(np.float64)
     camera_matrix = np.array([
         [intrinsics.fx, 0, intrinsics.ppx],
         [0, intrinsics.fy, intrinsics.ppy],
         [0, 0, 1],
     ])
-    ok, rvec, tvec = cv2.solvePnP(object_points, image_points, camera_matrix, None)
+    rays = np.array([
+        rs.rs2_deproject_pixel_to_point(intrinsics, [float(u), float(v)], 1.0)
+        for u, v in image_points.reshape(-1, 2)
+    ])
+    undistorted = rays[:, :2] / rays[:, 2:3] * [intrinsics.fx, intrinsics.fy] + [intrinsics.ppx, intrinsics.ppy]
+    ok, rvec, tvec = cv2.solvePnP(object_points, undistorted, camera_matrix, None)
     if not ok:
         return None
+    projected, _ = cv2.projectPoints(object_points, rvec, tvec, camera_matrix, None)
+    rms = float(np.sqrt(np.mean(np.sum((projected.reshape(-1, 2) - undistorted) ** 2, axis=1))))
+    return transform(cv2.Rodrigues(rvec)[0], tvec), rms, corners, ids
 
-    # Refine using RealSense's actual projection model, rather than assuming its
-    # distortion coefficients always have OpenCV's Brown-Conrady interpretation.
-    def residual(pose):
-        rotation = cv2.Rodrigues(pose[:3])[0]
-        camera_points = object_points @ rotation.T + pose[3:]
-        projected = np.asarray([
-            rs.rs2_project_point_to_pixel(intrinsics, (p / 1000.0).tolist())
-            for p in camera_points
-        ])
-        return (projected - image_points).ravel()
 
-    def jacobian(pose):
-        baseline = residual(pose)
-        columns = []
-        for index, step in enumerate([1e-5] * 3 + [0.02] * 3):
-            offset = np.zeros(6)
-            offset[index] = step
-            columns.append((residual(pose + offset) - baseline) / step)
-        return np.column_stack(columns)
+# ---------------- 求解与检查 ----------------
 
-    fit = least_squares(
-        residual, np.r_[rvec.ravel(), tvec.ravel()],
-        jac=jacobian, max_nfev=100, x_scale="jac",
+def robot_side(mode, base_flange):
+    """腕部直接用 T_base_flange；全局（眼在手外）按 OpenCV 约定要取逆。"""
+    return [np.linalg.inv(t) for t in base_flange] if mode == "global" else base_flange
+
+
+def solve_handeye(mode, base_flange, camera_board):
+    robot = robot_side(mode, base_flange)
+    rotation, translation = cv2.calibrateHandEye(
+        [t[:3, :3] for t in robot], [t[:3, 3:4] for t in robot],
+        [t[:3, :3] for t in camera_board], [t[:3, 3:4] for t in camera_board],
+        method=cv2.CALIB_HAND_EYE_PARK,
     )
-    pose = transform(cv2.Rodrigues(fit.x[:3])[0], fit.x[3:])
-    rms = float(np.sqrt(np.mean(np.sum(fit.fun.reshape(-1, 2) ** 2, axis=1))))
-    return pose, rms, corners, ids
+    return transform(rotation, translation)
 
+
+def validation_report(mode, base_flange, camera_board, extrinsic):
+    """板子是固定的：每一组算出的“板子位置”都应该相同。用求解组的平均值去比最后 5 组。"""
+    fixed = [g @ extrinsic @ c for g, c in zip(robot_side(mode, base_flange), camera_board)]
+    training = fixed[:-HELD_OUT]
+    reference_position = np.mean([t[:3, 3] for t in training], axis=0)
+    reference_rotation = Rotation.from_matrix(np.stack([t[:3, :3] for t in training])).mean()
+    position_errors = [float(np.linalg.norm(t[:3, 3] - reference_position)) for t in fixed[-HELD_OUT:]]
+    angle_errors = [
+        float(np.degrees((reference_rotation.inv() * Rotation.from_matrix(t[:3, :3])).magnitude()))
+        for t in fixed[-HELD_OUT:]
+    ]
+    return {
+        "position_errors_mm": position_errors, "rotation_errors_deg": angle_errors,
+        "max_position_error_mm": max(position_errors), "max_rotation_error_deg": max(angle_errors),
+    }
+
+
+def save_result(args, metadata, samples, directory):
+    robot = [np.array(s["T_base_flange"]) for s in samples]
+    target = [np.array(s["T_camera_board"]) for s in samples]
+    extrinsic = solve_handeye(args.mode, robot[:-HELD_OUT], target[:-HELD_OUT])
+    report = validation_report(args.mode, robot, target, extrinsic)
+
+    output = Path(args.output)
+    make_directory(output.parent)
+    calibration = (yaml.safe_load(output.read_text()) if output.exists() else None) or {}
+    name = "T_base_global" if args.mode == "global" else "T_flange_wrist"
+    calibration[args.mode] = {
+        **metadata, name: extrinsic.tolist(), "training_count": len(samples) - HELD_OUT,
+        "validation": report, "data_directory": str(directory),
+    }
+    write_text(output, yaml.safe_dump(calibration, sort_keys=False, allow_unicode=True))
+
+    np.set_printoptions(precision=3, suppress=True)
+    print(f"\n{name}（单位 mm）：\n{extrinsic}")
+    print(f"相机原点在{'基座' if args.mode == 'global' else '法兰'}坐标系下的位置：{extrinsic[:3, 3]} mm")
+    print("检查组（最后 5 组）位置误差 mm：", np.round(report["position_errors_mm"], 2))
+    print("检查组（最后 5 组）角度误差 °：", np.round(report["rotation_errors_deg"], 2))
+    passed = report["max_position_error_mm"] <= 3 and report["max_rotation_error_deg"] <= 1
+    print("结论：", "达标（≤3 mm、≤1°）" if passed else "未达标：再补采 5～10 组姿态变化更大的数据后重新按 S")
+    print(f"已写入：{output}\n")
+    return extrinsic
+
+
+# ---------------- 采集主循环 ----------------
 
 def collect(args):
     import pyrealsense2 as rs
@@ -188,19 +234,22 @@ def collect(args):
 
     board = make_board(args)
     detector = cv2.aruco.CharucoDetector(board)
+    corner0 = np.r_[board.getChessboardCorners()[0], 1.0]
+
     cps = CPSClient()
     code = cps.HRIF_Connect(0, args.robot_ip, args.robot_port)
     if code:
-        raise RuntimeError(f"HRIF_Connect: robot error {code}")
+        raise RuntimeError(f"连接机械臂 {args.robot_ip}:{args.robot_port} 失败，错误码 {code}")
+
     pipeline = rs.pipeline()
     config = rs.config()
     config.enable_device(args.serial)
     config.enable_stream(rs.stream.color, 640, 480, rs.format.bgr8, 30)
     profile = pipeline.start(config)
     intr = profile.get_stream(rs.stream.color).as_video_stream_profile().get_intrinsics()
-    run_name = datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y%m%d_%H%M%S")
-    directory = Path(args.data_dir) / args.mode / run_name
-    directory.mkdir(parents=True)
+
+    directory = Path(args.data_dir) / args.mode / datetime.now().strftime("%Y%m%d_%H%M%S")
+    make_directory(directory)
     metadata = {
         "mode": args.mode, "serial": args.serial, "board": board_parameters(args),
         "width": intr.width, "height": intr.height,
@@ -208,11 +257,13 @@ def collect(args):
         "distortion_model": str(intr.model), "coeffs": list(intr.coeffs),
         "translation_unit": "mm", "camera_frame": "color_optical",
     }
-    (directory / "camera.json").write_text(json.dumps(metadata, indent=2) + "\n")
-    samples = []
-    extrinsic = None
-    print("SPACE: save stopped pose | S: solve (last 5 held out) | V: corner 0 in base | ESC: exit")
-    print(f"Session: {directory}")
+    write_text(directory / "camera.json", json.dumps(metadata, indent=2) + "\n")
+
+    samples, extrinsic = [], None
+    print(f"标定板 {args.squares_x}×{args.squares_y} 格，方格 {args.square_mm:g} mm，"
+          f"标记 {args.marker_mm:g} mm，{args.dictionary}")
+    print("已连接机械臂和相机。按键：空格 保存 | S 求解 | V 打印0号角点 | Esc 退出")
+    print(f"数据保存在：{directory}")
     try:
         while True:
             frame = pipeline.wait_for_frames().get_color_frame()
@@ -221,60 +272,47 @@ def collect(args):
             view = image.copy()
             if estimate is not None:
                 camera_board, rms, corners, ids = estimate
-                cv2.aruco.drawDetectedCornersCharuco(view, corners, ids)
-                point = camera_board @ np.r_[board.getChessboardCorners()[0], 1.0]
+                # OpenCV 5 检测返回 (N, 2)，绘图时每对 (x, y) 要作为一个双通道点。
+                cv2.aruco.drawDetectedCornersCharuco(view, corners.reshape(-1, 1, 2), ids)
+                point = camera_board @ corner0
                 pixel = rs.rs2_project_point_to_pixel(intr, (point[:3] / 1000.0).tolist())
                 cv2.circle(view, tuple(np.rint(pixel).astype(int)), 9, (255, 0, 0), 2)
-                label = f"samples={len(samples)} reprojection={rms:.2f}px"
+                label, color = f"saved={len(samples)}  error={rms:.2f}px  dist={point[2]:.0f}mm", (0, 160, 0)
             else:
-                label = f"samples={len(samples)} show at least 6 non-collinear corners"
-            cv2.putText(view, label, (12, 24), cv2.FONT_HERSHEY_SIMPLEX, .55, (0, 0, 255), 1)
+                label, color = f"saved={len(samples)}  board not found", (0, 0, 255)
+            cv2.putText(view, label, (12, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.65, color, 2)
             cv2.imshow("ChArUco calibration", view)
             key = cv2.waitKey(1) & 0xFF
+
             if key == 27:
                 break
-            if key == 32 and estimate is not None:
+            if key == 32:
+                if estimate is None:
+                    print("没看到标定板，没保存。")
+                    continue
                 base_flange = read_base_flange(cps)
                 filename = f"{len(samples):03d}.png"
                 cv2.imwrite(str(directory / filename), image)
+                give_back_to_user(directory / filename)
                 samples.append({
                     "image": filename, "frame_timestamp_ms": float(frame.get_timestamp()),
                     "T_base_flange": base_flange.tolist(),
                     "T_camera_board": camera_board.tolist(), "reprojection_rms_px": rms,
                 })
-                (directory / "samples.json").write_text(json.dumps(samples, indent=2) + "\n")
-                print(f"Saved {len(samples)}: {filename}")
+                write_text(directory / "samples.json", json.dumps(samples, indent=2) + "\n")
+                print(f"已保存第 {len(samples)} 组（重投影误差 {rms:.2f} px）")
             if key in (ord("s"), ord("S")):
-                if len(samples) < 8:
-                    print("Need at least 8 poses (3 solve + 5 check); collect 25 as documented.")
+                if len(samples) < HELD_OUT + 10:
+                    print(f"至少需要 {HELD_OUT + 10} 组，现在 {len(samples)} 组。")
                     continue
-                robot = [np.array(s["T_base_flange"]) for s in samples]
-                target = [np.array(s["T_camera_board"]) for s in samples]
-                extrinsic = solve_handeye(args.mode, robot[:-5], target[:-5])
-                report = validation_report(args.mode, robot, target, extrinsic)
-                output = Path(args.output)
-                output.parent.mkdir(parents=True, exist_ok=True)
-                calibration = yaml.safe_load(output.read_text()) if output.exists() else {}
-                calibration = calibration or {}
-                name = "T_base_global" if args.mode == "global" else "T_flange_wrist"
-                calibration[args.mode] = {
-                    **metadata, name: extrinsic.tolist(), "training_count": len(samples) - 5,
-                    "validation": report, "data_directory": str(directory),
-                }
-                output.write_text(yaml.safe_dump(calibration, sort_keys=False, allow_unicode=True))
-                print(name, "\n", extrinsic)
-                print("Held-out validation:", json.dumps(report))
-                print(f"Saved: {output}")
+                extrinsic = save_result(args, metadata, samples, directory)
             if key in (ord("v"), ord("V")) and estimate is not None:
                 if extrinsic is None:
-                    print("Press S to solve before checking a point.")
+                    print("先按 S 求解，再按 V。")
                     continue
-                base_camera = (
-                    extrinsic if args.mode == "global"
-                    else read_base_flange(cps) @ extrinsic
-                )
-                point_base = base_camera @ camera_board @ np.r_[board.getChessboardCorners()[0], 1.]
-                print("Blue circle: ChArUco corner 0, base XYZ (mm):", point_base[:3].tolist())
+                base_camera = extrinsic if args.mode == "global" else read_base_flange(cps) @ extrinsic
+                point_base = base_camera @ camera_board @ corner0
+                print("蓝圈角点在基座下的 XYZ（mm）：", np.round(point_base[:3], 1).tolist())
     finally:
         pipeline.stop()
         cv2.destroyAllWindows()
@@ -282,27 +320,28 @@ def collect(args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="mode", required=True)
     for mode in ("board", "wrist", "global"):
         command = commands.add_parser(mode)
-        command.add_argument("--squares-x", type=int, default=7)
-        command.add_argument("--squares-y", type=int, default=5)
-        command.add_argument("--square-mm", type=float, default=30.)
-        command.add_argument("--marker-mm", type=float, default=22.)
-        command.add_argument("--dictionary", default="DICT_4X4_50")
+        command.add_argument("--squares-x", type=int)
+        command.add_argument("--squares-y", type=int)
+        command.add_argument("--square-mm", type=float)
+        command.add_argument("--marker-mm", type=float)
+        command.add_argument("--dictionary")
+        command.set_defaults(**(GLOBAL_BOARD if mode == "global" else WRIST_BOARD))
         if mode == "board":
             command.add_argument("--output", default="data/calibration/board")
-        else:
-            command.add_argument("--serial", required=True)
-            command.add_argument("--robot-ip", required=True)
-            command.add_argument("--robot-port", type=int, default=10003)
-            command.add_argument("--data-dir", default="data/calibration")
-            command.add_argument("--output", default="configs/calib.yaml")
+            continue
+        command.add_argument("--serial", default=WRIST_SERIAL if mode == "wrist" else None,
+                             required=mode == "global")
+        command.add_argument("--robot-ip", default=ROBOT_IP)
+        command.add_argument("--robot-port", type=int, default=10003)
+        command.add_argument("--data-dir", default="data/calibration")
+        command.add_argument("--output", default="configs/calib.yaml")
     args = parser.parse_args()
     generate_board(args) if args.mode == "board" else collect(args)
 
 
 if __name__ == "__main__":
     main()
-
