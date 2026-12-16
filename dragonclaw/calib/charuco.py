@@ -1,8 +1,9 @@
-"""ChArUco 标定板生成 + 手眼标定（腕部：眼在手上；全局：眼在手外）。
+"""ChArUco 标定板生成与手眼标定。
 
-    python -m dragonclaw.calib.charuco board                       生成 A4 标定板
+    python -m dragonclaw.calib.charuco board                       生成腕部标定板
+    python -m dragonclaw.calib.charuco board-global                生成全局标定板
     sudo "$(which python)" -m dragonclaw.calib.charuco wrist       腕部相机标定（D456）
-    sudo "$(which python)" -m dragonclaw.calib.charuco global --serial 全局相机序列号
+    sudo "$(which python)" -m dragonclaw.calib.charuco global      全局相机标定（D455）
 
 按键：空格 保存一组 | S 求解并保存 | V 打印 0 号角点在基座下的坐标 | Esc 退出
 """
@@ -19,12 +20,12 @@ from scipy.spatial.transform import Rotation
 import yaml
 
 WRIST_SERIAL = "336222301008"   # D456
+GLOBAL_SERIAL = "252222300139"  # D455
 ROBOT_IP = "192.168.0.10"
 HELD_OUT = 5                    # 最后 5 组不参与求解，只用来检查
 
-# board 和 wrist 使用 ChArUco_Wrist_A4_7x5_20mm.pdf，全局相机沿用原板。
 WRIST_BOARD = dict(squares_x=7, squares_y=5, square_mm=20.0, marker_mm=15.0, dictionary="DICT_5X5_100")
-GLOBAL_BOARD = dict(squares_x=7, squares_y=5, square_mm=30.0, marker_mm=22.0, dictionary="DICT_5X5_50")
+GLOBAL_BOARD = dict(squares_x=9, squares_y=7, square_mm=25.0, marker_mm=18.0, dictionary="DICT_5X5_100")
 
 
 # ---------------- 通用小工具 ----------------
@@ -105,7 +106,7 @@ def generate_board(args):
         f"ChArUco {args.squares_x}x{args.squares_y}; square {args.square_mm:g} mm; "
         f"marker {args.marker_mm:g} mm; {args.dictionary}; print at 100%",
     )
-    x, y = 30 * mm, 15 * mm                       # 100 mm 标尺，打印后用尺子核对
+    x, y = 30 * mm, 10 * mm                       # 100 mm 标尺，打印后用尺子核对
     pdf.line(x, y, x + 100 * mm, y)
     for end in (x, x + 100 * mm):
         pdf.line(end, y - 2 * mm, end, y + 2 * mm)
@@ -322,25 +323,31 @@ def collect(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="mode", required=True)
-    for mode in ("board", "wrist", "global"):
+    for mode, board, serial in (
+        ("board", WRIST_BOARD, None),
+        ("board-global", GLOBAL_BOARD, None),
+        ("wrist", WRIST_BOARD, WRIST_SERIAL),
+        ("global", GLOBAL_BOARD, GLOBAL_SERIAL),
+    ):
         command = commands.add_parser(mode)
         command.add_argument("--squares-x", type=int)
         command.add_argument("--squares-y", type=int)
         command.add_argument("--square-mm", type=float)
         command.add_argument("--marker-mm", type=float)
         command.add_argument("--dictionary")
-        command.set_defaults(**(GLOBAL_BOARD if mode == "global" else WRIST_BOARD))
-        if mode == "board":
-            command.add_argument("--output", default="data/calibration/board")
+        command.set_defaults(**board)
+        if serial is None:
+            command.set_defaults(run=generate_board)
+            command.add_argument("--output", default=f"data/calibration/{mode}")
             continue
-        command.add_argument("--serial", default=WRIST_SERIAL if mode == "wrist" else None,
-                             required=mode == "global")
+        command.set_defaults(run=collect)
+        command.add_argument("--serial", default=serial)
         command.add_argument("--robot-ip", default=ROBOT_IP)
         command.add_argument("--robot-port", type=int, default=10003)
         command.add_argument("--data-dir", default="data/calibration")
         command.add_argument("--output", default="configs/calib.yaml")
     args = parser.parse_args()
-    generate_board(args) if args.mode == "board" else collect(args)
+    args.run(args)
 
 
 if __name__ == "__main__":
