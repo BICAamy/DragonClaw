@@ -6,11 +6,13 @@ Mac 作为 TCP 客户端连接控制箱，已确认控制箱 IP 为 `192.168.0.1
 
 | 端口 | 用途 | 频率 |
 | --- | --- | --- |
-| 10003 | 普通命令与回复 | 发一条命令，回一条回复，没有固定推送频率 |
+| 10003 | 机械臂命令、末端 Modbus 寄存器读写（夹爪） | 发一条命令，回一条回复，没有固定推送频率 |
 | 10001 | 快速命令与回复，支持部分查询命令 | 同样是请求—回复；SDK 会查询快口及其命令列表并自动分流 |
 | 10004 | 持续推送 JSON DataSheet 状态 | 每 50 ms 一帧，即 **20 Hz** |
 | 10005 | 持续推送 JSON DataSheet 状态 | 每 100 ms 一帧，即 **10 Hz** |
 | 10006 | 持续推送 JSON DataSheet 状态 | 每 200 ms 一帧，即 **5 Hz** |
+
+**夹爪也走 `10003`。** Mac 发文本命令给控制箱，控制箱通过机械臂末端 RS485 接口与 [PGC-50-35](PGC-50-35.md) 通信。第 3.29、3.30 节分别介绍读取状态和写入目标。
 
 后续项目拟用 **20 Hz 接收状态、15 Hz 发送关节目标点**。15 Hz 是项目暂定值，不是控制箱规定的固定频率；当前 `read_state.py` 只查询一次位姿。
 
@@ -182,7 +184,7 @@ SDK 去掉命令名、`OK` 和结束符后，将 24 个数值以字符串形式�
 | `ElectricBoxAnalogIO` | `BoxAnalogOutMode_1/2`：输出模式，0 关闭、1 电压、2 电流；`BoxAnalogOut_1/2`、`BoxAnalogIn_1/2`：对应通道的数值 |
 | `FTData` | `FTControlState`：力控是否开启；`FTData`/`FTSrcData`：标定后/原始六维力数据，前三项 N、后三项 N·m |
 | `HardLoad` | EtherCAT 帧数、通信频率、丢帧/错误数，电箱电压电流，各关节温度和电压 |
-| `modbus` | 各 Modbus 从站的 `connectStatus` 和 `errorCode` |
+| `modbus` | 各 Modbus 从站的连接状态 `connectStatus` 和错误码 `errorCode`。夹爪开口和夹持状态用 `10003` 的 `ReadHoldingRegisters` 查询 |
 | `RobotAuthorization` | 设备序列号、MAC、授权状态与剩余时间等设备信息 |
 | `SafePlane` / `ConstraintArea` | 区域名称 `Name`、距离 `Distance`、运动趋势 `Trendency` |
 | `Script` | 脚本错误码、是否变化、当前指令 ID、调用栈、全局变量 |
@@ -500,6 +502,44 @@ ReadEI,0,0,1,2,;
 - `ReadEI`：读取末端数字输入。
 - 第一个 `0`：机器人编号。
 - 后面的 `0,1,2`：要读取的末端 DI 通道编号；只查 2 号通道时发送 `ReadEI,0,2,;`。
+
+### 3.29 读取末端 Modbus 寄存器（查询夹爪状态）
+
+```text
+ReadHoldingRegisters,0,1,3,512,3,;
+```
+
+- `ReadHoldingRegisters` 让控制箱读取末端设备的寄存器。
+- `0` 是机器人编号，`1` 是夹爪的 Modbus 站号。
+- 第一个 `3` 是功能码，表示读取保持寄存器。
+- `512` 是起始地址，对应夹爪手册中的 `0x0200`。
+- 最后的 `3` 是读取数量，依次读取初始化状态、夹持状态和实际开口位置。
+
+在 Mac 上运行 `python -m dragonclaw.robot.gripper --state` 即可查询一次。下面是夹爪初始化前的实测回复。
+
+```text
+ReadHoldingRegisters,OK,0,65535,875,;
+```
+
+`OK` 表示读取成功。`0` 表示未初始化，`65535` 是手册未定义的夹持状态，`875` 是位置原值。初始化后，夹持状态 `0/1/2/3` 分别表示运动中、到位未夹物、夹住、掉落。
+
+### 3.30 写入末端 Modbus 寄存器（控制夹爪）
+
+以 `move 500` 为例，目标是让夹爪半开。
+
+```text
+WriteHoldingRegisters,0,1,6,259,1,500,;
+```
+
+- `WriteHoldingRegisters` 让控制箱写入末端设备的寄存器。
+- `0` 是机器人编号，第一个 `1` 是夹爪站号。
+- `6` 是功能码，表示写入单个保持寄存器。
+- `259` 是目标位置地址 `0x0103`，后面的 `1` 表示写入 1 个寄存器。
+- `500` 是目标位置，范围为 `0`（全闭）到 `1000`（全开）。
+
+写入成功时控制箱回复 `WriteHoldingRegisters,OK,;`。这只表示目标已写入。程序随后用第 3.29 节的命令查询实际位置和夹持状态，判断动作是否完成。
+
+这两条命令适用于 EtherCAT 总线版末端 I/O。读写协议见 [V6 通信协议第 4.15.2～4.15.3 节](../roboArm/HuayanRobotV6控制通信协议接口_V1.0.19.1.pdf#page=262)，其他夹爪命令见 [PGC-50-35 通信说明](PGC-50-35.md)第 4.1 节。
 
 依据：[V6 通信协议](../roboArm/HuayanRobotV6控制通信协议接口_V1.0.19.1.pdf)第 4 章；`StartServo` 的新参数含义见 [Python SDK 手册](../roboArm/HuayanRobot_Library_Python_V1.1.1.1.pdf)的 Servo 章节。
 

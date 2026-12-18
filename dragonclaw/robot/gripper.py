@@ -1,12 +1,11 @@
-"""通过 USB 转 RS485 控制 PGC-50-35 夹爪（Modbus RTU）。"""
+"""通过 E05-Pro 控制箱的 TCP 10003 端口读写末端 PGC-50-35 夹爪。"""
 
 import argparse
 import time
+from contextlib import closing
 from typing import NamedTuple
 
-from pymodbus.client import ModbusSerialClient
-from pymodbus.exceptions import ModbusException
-from serial.tools import list_ports
+from .send_commands import RobotCommands
 
 
 HELP = """
@@ -29,35 +28,27 @@ class GripperState(NamedTuple):
 
 
 class Gripper:
-    def __init__(self, port: str, device_id: int = 1, baudrate: int = 115200):
-        self.client = ModbusSerialClient(port, baudrate=baudrate, timeout=0.5, retries=0)
+    def __init__(self, robot: RobotCommands, device_id: int = 1):
+        self.robot = robot
         self.device_id = device_id
 
-    def __enter__(self):
-        self.client.connect()
-        return self
-
-    def __exit__(self, *exc):
-        self.client.close()
-
     def _write(self, address: int, value: int):
-        reply = self.client.write_register(address, value, device_id=self.device_id)
-        if reply.isError():
-            raise ModbusException(str(reply))
+        # 机器人编号、夹爪站号、功能码、起始地址、数量、写入值。
+        self.robot.request("WriteHoldingRegisters", 0, self.device_id, 6, address, 1, value)
 
-    def read_state(self) -> GripperState:
-        """一次读取 0x0200～0x0202，返回夹爪的实时反馈。"""
-        reply = self.client.read_holding_registers(0x0200, count=3, device_id=self.device_id)
-        if reply.isError():
-            raise ModbusException(str(reply))
-        initialized, status, position = reply.registers
+    def read_state(self, *, show=True) -> GripperState:
+        """由控制箱一次读取末端夹爪的 0x0200～0x0202。"""
+        values = self.robot.request(
+            "ReadHoldingRegisters", 0, self.device_id, 3, 0x0200, 3, show=show
+        )
+        initialized, status, position = map(int, values)
         return GripperState(initialized == 1, status, position)
 
     def _wait(self, done, timeout: float) -> GripperState:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             time.sleep(0.05)
-            state = self.read_state()
+            state = self.read_state(show=False)
             if done(state):
                 return state
         raise TimeoutError("等待夹爪动作完成超时")
@@ -85,15 +76,16 @@ class Gripper:
             raise ValueError("开口范围为 0～1000")
         self.configure(force=force, speed=speed)
         self._write(0x0103, position)
-        return self._wait(lambda s: s.initialized and s.status != 0, 60)
+        return self._wait(lambda s: s.initialized and s.status in (1, 2, 3), 60)
 
 
 def show_state(state: GripperState, *, gripping=False):
     if not state.initialized:
-        print("未初始化，输入 init 回零。")
+        print(f"未初始化  位置原值={state.position}  状态原值={state.status}")
         return
-    labels = ("运动中", "夹空" if gripping else "已到位，未夹物", "夹住", "掉落")
-    print(f"已初始化  实际开口={state.position}/1000  状态={state.status}（{labels[state.status]}）")
+    labels = {0: "运动中", 1: "夹空" if gripping else "已到位，未夹物", 2: "夹住", 3: "掉落"}
+    label = labels.get(state.status, "未知")
+    print(f"已初始化  实际开口={state.position}/1000  状态={state.status}（{label}）")
 
 
 def console(gripper: Gripper):
@@ -133,7 +125,7 @@ def console(gripper: Gripper):
                     show_state(state, gripping=position == 0)
                 case _:
                     print("输入 help 查看命令。")
-        except (ValueError, TimeoutError, ModbusException) as error:
+        except (ValueError, RuntimeError, TimeoutError) as error:
             print(f"命令未完成：{error}")
 
 
@@ -141,18 +133,19 @@ def main():
     parser = argparse.ArgumentParser(
         description=__doc__, epilog=HELP, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--list", action="store_true", help="列出串口")
-    source.add_argument("--port", help="USB 转 RS485 串口，例如 /dev/cu.usbserial-1234")
+    parser.add_argument("--ip", default="192.168.0.10", help="控制箱 IP，默认 192.168.0.10")
+    parser.add_argument("--port", type=int, default=10003, help="控制箱命令端口，默认 10003")
     parser.add_argument("--id", type=int, default=1, help="夹爪站号，默认 1")
-    parser.add_argument("--baudrate", type=int, default=115200, help="波特率，默认 115200")
+    parser.add_argument("--state", action="store_true", help="只读一次夹爪状态并退出")
     args = parser.parse_args()
-    if args.list:
-        for port in sorted(list_ports.comports()):
-            print(port.device, port.description)
-        return
 
-    with Gripper(args.port, args.id, args.baudrate) as gripper:
+    robot = RobotCommands(args.ip, args.port)
+    with closing(robot.connection):
+        gripper = Gripper(robot, args.id)
+        if args.state:
+            show_state(gripper.read_state())
+            return
+        print(f"已连接控制箱 {args.ip}:{args.port}，夹爪站号 {args.id}")
         try:
             console(gripper)
         except (KeyboardInterrupt, EOFError):
