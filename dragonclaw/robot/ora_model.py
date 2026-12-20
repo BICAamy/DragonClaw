@@ -56,6 +56,9 @@ def write_urdf(arm, spheres, path):
     speed = math.radians(arm.config["planning"]["speed_deg_s"])
     for limit in robot.findall("joint/limit"):
         limit.set("velocity", str(min(speed, float(limit.get("velocity")))))
+        # 原文件 effort=0 导致 cuRobo 上下限相等。仅供 load_dynamics=False 的解析占位。
+        if float(limit.get("effort")) == 0:
+            limit.set("effort", "1")
     mount = np.eye(4)
     mount[:2, 3] = arm.grasp[:2, 3]
     for name, offset in (("pgc_body", mount), ("pgc_fingers", mount),
@@ -143,7 +146,7 @@ def check_ora(source, model, samples, tolerance):
     subprocess.run(["patch", "-s", "-p1", "-i", str(ROOT / "tools/ora/e05_pro.patch")],
                    cwd=runtime, check=True)
     sys.path.insert(0, str(runtime))
-    from ora.environment.controllers import fk_parity, motion_planner
+    from ora.environment.controllers import depth_world, fk_parity, motion_planner
     from ora.environment.planners.curobo_v2 import robots
 
     cfg = robots.robot_config(ROBOT, robots.robot_file(ROBOT, model), held_link="attached_object", held_slots=32)
@@ -151,6 +154,8 @@ def check_ora(source, model, samples, tolerance):
     if (ROBOT not in motion_planner.IMPLEMENTATIONS["curobo_v2"].robots
             or ROBOT not in motion_planner.ROBOT_FILE_ROBOTS or ROBOT not in robots.ROBOT_FILE_ROBOTS):
         raise ValueError("ORA 未注册 e05_pro")
+    depth_world.tool_from_hand(ROBOT)
+    depth_world.world_parameters(depth_world.WORLD_MODEL, ROBOT)
     goal = np.asarray(samples[0]["planner"])
     motion_planner.validate_plan_request({
         "schema": motion_planner.PLAN_REQUEST_SCHEMA, "robot": ROBOT,

@@ -1,25 +1,25 @@
 --- a/ora/environment/controllers/motion_planner.py
 +++ b/ora/environment/controllers/motion_planner.py
-@@ -89,4 +89,5 @@
- #: request and trajectory, and the tool frame a pose goal names.
+@@ -90,2 +90,3 @@
  ROBOTS = {
 +    "e05_pro": {"joint_names": tuple(f"elfin_joint{i}" for i in range(1, 7)), "tool_frame": "grasp_tcp"},
      "franka_panda": {
-         "joint_names": tuple(f"panda_joint{index}" for index in range(1, 8)),
-@@ -105,5 +106,5 @@
- }
+@@ -106,3 +107,3 @@
  #: The robots whose description is not bundled with the implementation: the client names the file.
 -ROBOT_FILE_ROBOTS = ("arx_x5", "aloha_agilex", "yam_linear_4310")
 +ROBOT_FILE_ROBOTS = ("e05_pro", "arx_x5", "aloha_agilex", "yam_linear_4310")
- 
- 
-@@ -122,5 +123,5 @@
-     "curobo_v2": Implementation(
+
+@@ -123,3 +124,3 @@
          worker_module="ora.environment.planners.curobo_v2.worker", source_paths=(".",),
 -        world_models=WORLD_MODELS, robots=("franka_panda", "arx_x5", "aloha_agilex", "franka_robotiq", "yam_linear_4310"),
 +        world_models=WORLD_MODELS, robots=("e05_pro", "franka_panda", "arx_x5", "aloha_agilex", "franka_robotiq", "yam_linear_4310"),
      ),
- }
+@@ -256,3 +257,4 @@
+           f"a checked path holds 1 to {MAXIMUM_CHECK_ROWS} joint rows")
+-    check(_validate_world(value["world"]) != "none", "a path check needs a world")
++    check(_validate_world(value["world"]) != "none" or value["robot"] == "e05_pro",
++          "a path check needs a world")
+     links = value["allowed_links"]
 --- a/ora/environment/planners/curobo_v2/robots.py
 +++ b/ora/environment/planners/curobo_v2/robots.py
 @@ -75,5 +75,5 @@
@@ -49,9 +49,166 @@
 +    },
      "arx_x5": {
          "collision_sphere_buffer": SPHERE_BUFFER_M,
+@@ -289,3 +299,6 @@
+         kinematics["lock_joints"] = dict(override.get("lock_joints", kinematics.get("lock_joints") or {}))
++        # Empty {} triggers cuRobo's locked-joint solver even though E05 has no passive joints.
++        if robot == "e05_pro" and not kinematics["lock_joints"]:
++            del kinematics["lock_joints"]
+         kinematics["extra_links"] = copy.deepcopy(override["extra_links"])
+     if "position_limit_clip" in override:
 --- a/ora/environment/controllers/fk_parity.py
 +++ b/ora/environment/controllers/fk_parity.py
 @@ -18,2 +18,3 @@
  ROBOT_TOLERANCES: dict[str, tuple[float, float]] = {
 +    "e05_pro": (0.001, math.radians(0.1)),
      "aloha_agilex": (0.002, 0.02), "arx_x5": (0.002, 0.02), "franka_panda": (0.002, 0.02),
+--- a/ora/environment/controllers/depth_world.py
++++ b/ora/environment/controllers/depth_world.py
+@@ -336,2 +336,8 @@
+ ROBOT_WORLDS: dict[str, tuple[WorldParameters, tuple[float, float, float, float]]] = {
++    # GraspTCP is 116.541 mm from the flange. PGC-50-35 tips extend 7.459 mm beyond it.
++    "e05_pro": (replace(
++        PUBLIC_DEPTH_VOXEL_V1, grid_center_base_m=(0.35, 0.0, 0.45), grid_dims_m=(1.86, 2.06, 1.86),
++        hand_box_m=((-0.04, 0.04), (-0.04, 0.04), (-0.12, 0.015)),
++        carve_box_tip_m=0.012, fingertip_m=0.007459, finger_span_m=0.029, held_max_gap_m=0.037,
++        held_box_x_m=(-0.035, 0.035), held_box_z_m=(-0.024, 0.009)), (0.0, 0.0, 0.0, 1.0)),
+     "franka_panda": (PUBLIC_DEPTH_VOXEL_V1, (0.0, 0.0, 0.0, 1.0)),
+--- a/ora/environment/controllers/depth_world_inputs.py
++++ b/ora/environment/controllers/depth_world_inputs.py
+@@ -22,2 +22,3 @@
+ WORLD_INPUT_SCHEMA_V2 = "ora.depth-world-input.v2"
++E05_WORLD_INPUT = "dragonclaw.e05-world-input.v1"
+ CAMERAS = ("agentview", "wrist")
+@@ -109,4 +110,7 @@
+     """
+-    if other_arm is None:
+-        arrays: dict[str, Any] = {"schema": np.asarray(WORLD_INPUT_SCHEMA)}
++    if other_arm is None and len(joint_positions) == 6:
++        names = sorted(cameras)
++        arrays: dict[str, Any] = {"schema": np.asarray(E05_WORLD_INPUT), "camera_names": np.asarray(names)}
++    elif other_arm is None:
++        arrays = {"schema": np.asarray(WORLD_INPUT_SCHEMA)}
+         names = list(CAMERAS)
+@@ -145,2 +149,8 @@
+         names, fields = list(CAMERAS), INPUT_FIELDS
++    elif schema == E05_WORLD_INPUT and "camera_names" in arrays:
++        names = arrays["camera_names"].tolist()
++        if not set(names).issubset(CAMERAS):
++            raise DepthWorldError("unknown E05 camera")
++        fields = frozenset({"schema", "camera_names", *_STATE_FIELDS}
++                           | {f"{camera}_{name}" for camera in names for name in _CAMERA_FIELDS})
+     elif schema == WORLD_INPUT_SCHEMA_V2 and "camera_names" in arrays:
+@@ -166,3 +176,5 @@
+             raise DepthWorldError(f"{camera} world input is malformed")
+-    joints = (7,) if len(names) == 2 and "camera_names" not in arrays else arrays["joint_positions"].shape
++    joints = (7,) if "camera_names" not in arrays else arrays["joint_positions"].shape
++    if str(arrays["schema"]) == E05_WORLD_INPUT:
++        joints = (6,)
+     shapes = {"base_pose_world_xyzw": (7,), "joint_positions": joints,
+--- a/ora/environment/planners/curobo_v2/engine.py
++++ b/ora/environment/planners/curobo_v2/engine.py
+@@ -80,2 +80,5 @@
+         self.robot = robot
++        self.settings = dict(SETTINGS)
++        if robot == "e05_pro":
++            self.settings.update(position_tolerance_m=0.001, orientation_tolerance=0.01)
+         source = (Path(robot_file) if robot in robots.ROBOT_FILE_ROBOTS
+@@ -96,4 +99,4 @@
+             num_ik_seeds=SETTINGS["num_ik_seeds"], num_trajopt_seeds=SETTINGS["num_trajopt_seeds"],
+-            position_tolerance=SETTINGS["position_tolerance_m"],
+-            orientation_tolerance=SETTINGS["orientation_tolerance"],
++            position_tolerance=self.settings["position_tolerance_m"],
++            orientation_tolerance=self.settings["orientation_tolerance"],
+             use_cuda_graph=SETTINGS["use_cuda_graph"], random_seed=SETTINGS["random_seed"],
+@@ -266,3 +269,3 @@
+                 "robot_file": self.robot_file, "robot_overrides": robots.OVERRIDES[self.robot],
+-                **self.planner_identity(), "held_slots": HELD_SLOTS, "settings": SETTINGS,
++                **self.planner_identity(), "held_slots": HELD_SLOTS, "settings": self.settings,
+                 "robot_models": len(models), "sphere_tables": len(self._sphere_parameters()), "ready_s": self.ready_s}
+@@ -274,4 +277,4 @@
+     def ik_identity(self) -> dict[str, Any]:
+-        return {"num_seeds": SETTINGS["num_ik_seeds"], "position_tolerance_m": SETTINGS["position_tolerance_m"],
+-                "orientation_tolerance": SETTINGS["orientation_tolerance"], "attempts_per_query": 1}
++        return {"num_seeds": SETTINGS["num_ik_seeds"], "position_tolerance_m": self.settings["position_tolerance_m"],
++                "orientation_tolerance": self.settings["orientation_tolerance"], "attempts_per_query": 1}
+
+@@ -354,2 +357,9 @@
+         return [[float(item) for item in row] for row in limits.detach().cpu().tolist()]
++
++    def first_self_collision(self, rows: Any) -> int | None:
++        self.checker.setup_batch_tensors(len(rows), 1)
++        state = self.checker.get_kinematics(self._tensor(rows)[:, None, :])
++        costs = self.checker.get_self_collision(state.robot_spheres)
++        blocked = (costs.reshape(len(rows), -1) > 0).any(dim=1).nonzero()
++        return int(blocked[0, 0]) if blocked.numel() else None
+
+--- a/ora/environment/planners/curobo_v2/worker.py
++++ b/ora/environment/planners/curobo_v2/worker.py
+@@ -658,2 +658,25 @@
+         scene = self._scene_for(request)
++        if self.robot == "e05_pro":
++            # Inspect the final samples against the same scene across all batches.
++            # Empty-hand travel allows no contact, even at a batch endpoint.
++            hit = self.engine.first_self_collision(rows)
++            link = None if hit is None else "self_collision"
++            depth = None
++            if scene is not None:
++                if not scene.occupied.any():
++                    raise ValueError("no scene obstacles remain after removing robot points")
++                links = self._links()
++                for i, spheres in enumerate(self.engine.path_spheres(rows)):
++                    if i == hit:
++                        break
++                    found = self._deepest(spheres, scene.esdf, 0.0)
++                    if found is not None:
++                        hit, link, depth = i, links[found[0]], found[1]
++                        break
++            return {
++                "schema": CHECK_ANSWER_SCHEMA, "status": "clear" if hit is None else "blocked",
++                "reason": None, "first_blocked_row": hit, "link": link, "penetration_m": depth,
++                "world": request["world"], "planner": self._planner(),
++                "timing_s": {"total": time.time() - started}, "request": request, "detail": {},
++            }
+         hand, spheres = self.engine.kinematics(rows[-1])
+--- a/ora/environment/planners/timing/retime.py
++++ b/ora/environment/planners/timing/retime.py
+@@ -373,2 +373,20 @@
+
++def _e05_sample(pieces: list[Piece], tick_s: float, window: int) -> tuple[np.ndarray, ...]:
++    """Smooth TOPP-RA's progress along each spline, preserving its geometry and stops."""
++    parts = []
++    for piece in pieces:
++        ticks = max(1, math.ceil(piece.duration / tick_s))
++        s = np.array([piece.at(t) for t in np.linspace(0, piece.duration, ticks + 1)])
++        # Average progress along the path. Extend rest at each end by the filter width.
++        s = np.convolve(np.pad(s, window - 1, mode="edge"), np.ones(window) / window, mode="valid")
++        s[0], s[-1] = 0, piece.length
++        if parts:
++            s = s[1:]
++        parts.append((piece.path(s), piece.offset + s, piece.sigma(s), piece.theta(s)))
++    q, arc, sigma, theta = (np.concatenate(seq) for seq in zip(*parts))
++    q[0], q[-1] = pieces[0].nodes[0], pieces[-1].nodes[-1]
++    total = sum(piece.duration for piece in pieces)
++    return q, arc, sigma, theta, 1.0, total
++
++
+ def tick_states(positions: np.ndarray, tick_s: float) -> tuple[np.ndarray, np.ndarray]:
+@@ -456,3 +474,3 @@
+ def time_path(nodes: np.ndarray, sigma_nodes: np.ndarray, theta_nodes: np.ndarray, *, move: Caps,
+-              zone: Caps | None, zone_from_sigma: float, tick_s: float, jerk: np.ndarray) -> Timed:
++              zone: Caps | None, zone_from_sigma: float, tick_s: float, jerk: np.ndarray, e05: bool = False) -> Timed:
+     """The path through ``nodes`` timed at ``tick_s`` and certified by Ruckig; raises ``TimingInfeasible``."""
+@@ -471,3 +489,8 @@
+             offset += piece.length
+-        positions, arc, sigma, theta, stretch, total = _sample(pieces, tick_s)
++        if e05:
++            # A reversal spans 2*amax. Reserve half of the jerk budget for path curvature.
++            window = max(1, math.ceil(4 * np.max(move.joint_accel / jerk) / tick_s))
++            positions, arc, sigma, theta, stretch, total = _e05_sample(pieces, tick_s, window)
++        else:
++            positions, arc, sigma, theta, stretch, total = _sample(pieces, tick_s)
+         solve_ms += (time.perf_counter() - mark) * 1e3
+@@ -636,2 +659,3 @@
+         return time_path(nodes[:count + 1], sigma_nodes[:count + 1], theta_nodes[:count + 1], move=move, zone=zone,
++                         e05=request["joint_names"] == [f"elfin_joint{i}" for i in range(1, 7)],
+                          zone_from_sigma=zone_from_sigma, tick_s=tick_s, jerk=jerk)

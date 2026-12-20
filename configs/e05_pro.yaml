@@ -20,3 +20,7 @@ planning:
   # 两组读数与模型的核对阈值
   fk_position_mm: 1
   fk_rotation_deg: 0.1
+  # 单段规划的时长上限和抓取中心到达误差
+  max_duration_s: 60
+  goal_position_mm: 2
+  goal_rotation_deg: 1

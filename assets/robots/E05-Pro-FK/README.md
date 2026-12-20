@@ -27,7 +27,7 @@ cd /home/ubuntu/LSL/DragonClaw
 ../ora-runtime/ORA/.venv/bin/python -m dragonclaw.robot.ora_model --ora ../ora-runtime/ORA
 ```
 
-看到“ORA 机型配置、规划请求格式、正运动学核对通过”即完成。输出在 `data/ora/e05_pro/`，包含 `e05_pro.urdf`、`robot.yml`、`fk_parity.json`。程序在 `runtime/` 副本中注册 `e05_pro`，保留原安装。当前只验证机器人自身模型，GPU 规划留到 4.3。
+看到“ORA 机型配置、规划请求格式、正运动学核对通过”即完成。输出在 `data/ora/e05_pro/`，包含 `e05_pro.urdf`、`robot.yml`、`fk_parity.json`。程序在 `runtime/` 副本中注册 `e05_pro`，保留原安装。当前只验证机器人自身模型，GPU 规划见 [Step 4.3](../../../tools/ora/README.md)。
 
 ## 3　轨迹收发接口
 
@@ -44,7 +44,7 @@ cd /home/ubuntu/LSL/DragonClaw
 
 ## 模型依据
 
-- [华沿 Elfin-P 原文件](https://github.com/huayan-robotics/elfin_p_robot/blob/615d7d6d02094c12637f85977a708ad92304710f/elfin_description/urdf/elfin5.urdf.xacro)保留在 `source/`，许可见 `LICENSE.txt`。按[力控版尺寸图](../../../docs/roboArm/华沿机器人E05-Pro.pdf)把 J5 到法兰从 180 改为 184 mm，沿法兰 +Z 增加 4 mm。[关节额定范围](https://www.huayan-robotics.com/elfin-pro)写在 URDF 中，力矩字段 0 为占位值。规划速度、加速度、加加速度是项目测试值。
+- [华沿 Elfin-P 原文件](https://github.com/huayan-robotics/elfin_p_robot/blob/615d7d6d02094c12637f85977a708ad92304710f/elfin_description/urdf/elfin5.urdf.xacro)保留在 `source/`，许可见 `LICENSE.txt`。按[力控版尺寸图](../../../docs/roboArm/华沿机器人E05-Pro.pdf)把 J5 到法兰从 180 改为 184 mm，沿法兰 +Z 增加 4 mm。[关节额定范围](https://www.huayan-robotics.com/elfin-pro)写在 URDF 中，原文件力矩字段为 0。cuRobo 要求上下限不同，导出的运动学副本使用 `effort=1` 占位，关闭动力学计算。该值不能用作实机力矩限值。规划速度、加速度、加加速度是项目测试值。
 - [机械臂 STEP](../../../docs/roboArm/E05-Pro.STEP) 按底座和六段连杆分别拟合为[碰撞球](spheres_mm.yaml)。夹爪按[原装尺寸图](../../../docs/roboClamp/PGC-50-35-O-S_2D尺寸图_v1.0_20230310.PDF)和[厂家行程](https://www.dh-robotics.com/product/pgc)建模。指尖用扫过的整体区域近似，包含两指间的空隙，暂不能判断接触抓取。
 - [D456 外壳](https://www.realsenseai.com/products/d456-usb/)相对 RGB 光心的位置为估计值。支架、线缆、工作台和环境障碍物尚未建模。
 - [ORA v0.1.0 适配说明](https://github.com/fast-rua/ORA/blob/ccd1801ebec262ad5764af163519c14260c943a4/docs/developer/add-backend.md)对应本项目的[机型注册补丁](../../../tools/ora/e05_pro.patch)。

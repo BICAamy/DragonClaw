@@ -43,14 +43,14 @@ def load_yaml(path):
 class E05:
     def __init__(self, calibration=ROOT / "configs/calib.yaml"):
         self.config = load_yaml(ROOT / "configs/e05_pro.yaml")
-        calib = load_yaml(calibration)
-        tool = calib["tool"]
+        self.calib = load_yaml(calibration)
+        tool = self.calib["tool"]
         self.probe = pose(tool["ProbeTCP"])
         self.grasp = pose(tool["GraspTCP"])
         if not np.allclose(self.probe[:3, 3] - self.grasp[:3, 3], [0, 0, tool["L"] / 1000]):
             raise ValueError("当前标定要求针尖沿法兰 +Z 伸出 L，请核对两个 TCP")
-        self.wrist = camera_matrix(calib["wrist"], "T_flange_wrist")
-        self.global_camera = camera_matrix(calib["global"], "T_base_global") if "global" in calib else None
+        self.wrist = camera_matrix(self.calib["wrist"], "T_flange_wrist")
+        self.global_camera = camera_matrix(self.calib["global"], "T_base_global") if "global" in self.calib else None
 
         self.chain = []
         limits = {}
