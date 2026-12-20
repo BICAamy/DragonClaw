@@ -1,0 +1,57 @@
+--- a/ora/environment/controllers/motion_planner.py
++++ b/ora/environment/controllers/motion_planner.py
+@@ -89,4 +89,5 @@
+ #: request and trajectory, and the tool frame a pose goal names.
+ ROBOTS = {
++    "e05_pro": {"joint_names": tuple(f"elfin_joint{i}" for i in range(1, 7)), "tool_frame": "grasp_tcp"},
+     "franka_panda": {
+         "joint_names": tuple(f"panda_joint{index}" for index in range(1, 8)),
+@@ -105,5 +106,5 @@
+ }
+ #: The robots whose description is not bundled with the implementation: the client names the file.
+-ROBOT_FILE_ROBOTS = ("arx_x5", "aloha_agilex", "yam_linear_4310")
++ROBOT_FILE_ROBOTS = ("e05_pro", "arx_x5", "aloha_agilex", "yam_linear_4310")
+ 
+ 
+@@ -122,5 +123,5 @@
+     "curobo_v2": Implementation(
+         worker_module="ora.environment.planners.curobo_v2.worker", source_paths=(".",),
+-        world_models=WORLD_MODELS, robots=("franka_panda", "arx_x5", "aloha_agilex", "franka_robotiq", "yam_linear_4310"),
++        world_models=WORLD_MODELS, robots=("e05_pro", "franka_panda", "arx_x5", "aloha_agilex", "franka_robotiq", "yam_linear_4310"),
+     ),
+ }
+--- a/ora/environment/planners/curobo_v2/robots.py
++++ b/ora/environment/planners/curobo_v2/robots.py
+@@ -75,5 +75,5 @@
+ #: the worker's ``--robot-file``.
+ BUNDLED_FILES = {"franka_panda": "franka.yml", "franka_robotiq": "franka.yml"}
+-ROBOT_FILE_ROBOTS = ("arx_x5", "aloha_agilex", yam.ROBOT)
++ROBOT_FILE_ROBOTS = ("e05_pro", "arx_x5", "aloha_agilex", yam.ROBOT)
+ #: The robots whose ``--robot-file`` is a URDF: ORA writes the V2 file around it.
+ URDF_ROBOTS = (yam.ROBOT,)
+@@ -170,4 +170,5 @@
+     "arx_x5": {"link6": "hand", "link7": "fingers", "link8": "fingers"},
+     "aloha_agilex": {"fl_link6": "hand", "fl_link7": "fingers", "fl_link8": "fingers"},
++    "e05_pro": {"pgc_body": "hand", "pgc_fingers": "fingers", "wrist_color": "hand"},
+     yam.ROBOT: dict(yam.LINK_PARTS),
+ }
+@@ -187,4 +188,13 @@
+ })
+ OVERRIDES: dict[str, dict[str, Any]] = {
++    "e05_pro": {
++        "collision_sphere_buffer": SPHERE_BUFFER_M,
++        "collision_spheres": {},
++        "self_collision_ignore": {},
++        "extra_links": {"attached_object": {
++            "fixed_transform": [0, 0, 0, 1, 0, 0, 0], "joint_name": "attach_joint",
++            "joint_type": "FIXED", "link_name": "attached_object", "parent_link_name": "grasp_tcp"}},
++        "held_ignore": ["pgc_body", "pgc_fingers"],
++    },
+     "arx_x5": {
+         "collision_sphere_buffer": SPHERE_BUFFER_M,
+--- a/ora/environment/controllers/fk_parity.py
++++ b/ora/environment/controllers/fk_parity.py
+@@ -18,2 +18,3 @@
+ ROBOT_TOLERANCES: dict[str, tuple[float, float]] = {
++    "e05_pro": (0.001, math.radians(0.1)),
+     "aloha_agilex": (0.002, 0.02), "arx_x5": (0.002, 0.02), "franka_panda": (0.002, 0.02),

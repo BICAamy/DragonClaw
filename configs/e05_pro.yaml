@@ -1,0 +1,22 @@
+# E05-Pro 力控版 + 原装 PGC-50-35。控制箱用 mm、°，导出给 ORA 时统一换算为 m、rad。
+gripper:
+  body_diameter_mm: 63
+  body_height_mm: 93
+  total_height_mm: 124
+  open_outer_width_mm: 58
+  finger_depth_mm: 13.7
+  # 标称开口。测量后依次填写位置反馈 0、500、1000 对应的指尖内距。
+  opening_mm: [0, 18.5, 37]
+wrist:
+  dimensions_mm: [124, 29, 26]
+  # 外壳中心相对 RGB 光心的估计，尚未实测。
+  center_mm: [0, 0, -13]
+# 离线规划用的保守参数，与控制箱额定上限分开。
+planning:
+  speed_deg_s: 10
+  acceleration_deg_s2: 10
+  jerk_deg_s3: 100
+  period_s: 0.004
+  # 两组读数与模型的核对阈值
+  fk_position_mm: 1
+  fk_rotation_deg: 0.1

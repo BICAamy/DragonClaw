@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<robot name="e05_pro_fk">
+  <!-- Kinematics only. E05-Pro nominal ranges and rated speeds. No torque data or dynamics. -->
+  <!-- Derived from huayan-robotics/elfin_p_robot 615d7d6d02094c12637f85977a708ad92304710f, elfin5.urdf.xacro. BSD-3-Clause, see LICENSE.txt. -->
+  <link name="elfin_base_link" />
+  <link name="elfin_base" />
+  <joint name="elfin_base_joint" type="fixed">
+    <parent link="elfin_base_link" />
+    <child link="elfin_base" />
+    <origin xyz="0 0 0" rpy="0 0 1.5707963267948966" />
+  </joint>
+  <link name="elfin_link1" />
+  <joint name="elfin_joint1" type="revolute">
+    <parent link="elfin_base" />
+    <child link="elfin_link1" />
+    <origin xyz="0 0 0.03" rpy="1.5707963267948966 0 0" />
+    <axis xyz="0 1 0" />
+    <limit lower="-6.283185307179586" upper="6.283185307179586" effort="0" velocity="3.141592653589793" />
+  </joint>
+  <link name="elfin_link2" />
+  <joint name="elfin_joint2" type="revolute">
+    <parent link="elfin_link1" />
+    <child link="elfin_link2" />
+    <origin xyz="-0.078069 0.19 0" rpy="0 0 0" />
+    <axis xyz="-1 0 0" />
+    <limit lower="-2.356194490192345" upper="2.356194490192345" effort="0" velocity="3.141592653589793" />
+  </joint>
+  <link name="elfin_link3" />
+  <joint name="elfin_joint3" type="revolute">
+    <parent link="elfin_link2" />
+    <child link="elfin_link3" />
+    <origin xyz="0 0.38 0" rpy="3.141592653589793 0 0" />
+    <axis xyz="1 0 0" />
+    <limit lower="-2.670353755551324" upper="2.670353755551324" effort="0" velocity="3.141592653589793" />
+  </joint>
+  <link name="elfin_link4" />
+  <joint name="elfin_joint4" type="revolute">
+    <parent link="elfin_link3" />
+    <child link="elfin_link4" />
+    <origin xyz="0.078069 -0.11342 0" rpy="-3.141592653589793 0 0" />
+    <axis xyz="0 1 0" />
+    <limit lower="-6.283185307179586" upper="6.283185307179586" effort="0" velocity="3.141592653589793" />
+  </joint>
+  <link name="elfin_link5" />
+  <joint name="elfin_joint5" type="revolute">
+    <parent link="elfin_link4" />
+    <child link="elfin_link5" />
+    <origin xyz="0 0.30658 0" rpy="-3.141592653589793 0 0" />
+    <axis xyz="1 0 0" />
+    <limit lower="-3.141592653589793" upper="3.141592653589793" effort="0" velocity="3.490658503988659" />
+  </joint>
+  <link name="elfin_link6" />
+  <joint name="elfin_joint6" type="revolute">
+    <parent link="elfin_link5" />
+    <child link="elfin_link6" />
+    <origin xyz="0 -0.1065 0" rpy="0 0 0" />
+    <axis xyz="0 -1 0" />
+    <limit lower="-6.283185307179586" upper="6.283185307179586" effort="0" velocity="3.490658503988659" />
+  </joint>
+  <link name="elfin_end_link" />
+  <!-- E05-Pro drawing: J5 to flange = 184 mm. Link6 -Y is flange +Z. No TCP applied. -->
+  <joint name="elfin_end_joint" type="fixed">
+    <parent link="elfin_link6" />
+    <child link="elfin_end_link" />
+    <origin xyz="0 -0.0775 0" rpy="1.5707963267948966 1.5707963267948966 0" />
+  </joint>
+</robot>
