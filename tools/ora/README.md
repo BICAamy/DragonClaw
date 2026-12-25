@@ -26,7 +26,7 @@ CUDA_VISIBLE_DEVICES=0 ../ora-runtime/ORA/.venv/bin/python -m dragonclaw.robot.o
   --recorded --delta 0 0 10
 ```
 
-`--recorded` 使用[第一组实测关节角](../../assets/robots/E05-Pro-FK/readings.json)。抓取中心在 Base 下从 `[532.398, -129.552, 270.623]` 移到 `[532.398, -129.552, 280.623]` mm，朝向不变。这次只检查机械臂和末端组件的自碰撞。
+`--recorded` 使用[第一组实测关节角](../../assets/robots/E05-Pro-FK/readings.json)。抓取中心在 Base 下从 `[532.398, -129.552, 270.623]` 移到 `[532.398, -129.552, 280.623]` mm，朝向不变。未装腕部相机时也能运行，此时只检查机械臂和夹爪的自碰撞。
 
 看到 **规划通过** 后，打开终端打印的 `data/ora/e05_pro/plans/时间戳/`。
 
@@ -37,7 +37,9 @@ CUDA_VISIBLE_DEVICES=0 ../ora-runtime/ORA/.venv/bin/python -m dragonclaw.robot.o
 
 ## 3　加入相机看到的障碍物
 
-保持机械臂静止、夹爪已初始化且空载。在 Mac 项目根目录采集 D456 深度和关节角。
+先装牢并[标定腕部 D455](../../docs/calibration/腕部相机标定步骤.md)，把 `configs/calib.yaml` 同步到服务器。每次规划会用当前标定生成本次的碰撞模型。
+
+在 Mac 项目根目录采集 D455 深度图和关节角。采集时保持机械臂静止、夹爪已初始化且空载。
 
 ```bash
 conda activate robot
@@ -52,6 +54,8 @@ CUDA_VISIBLE_DEVICES=0 ../ora-runtime/ORA/.venv/bin/python -m dragonclaw.robot.o
   --scene data/ora/scene.npz --delta 0 0 10
 ```
 
-服务器通过 [RealSense 深度到彩色相机的外参](https://github.com/realsenseai/librealsense/blob/master/include/librealsense2/h/rs_sensor.h#L107-L111)和手眼标定，将深度点换到 Base 下，逐点检查自碰撞及可见障碍物。相机盲区和无效深度区仍是未知区域。完成 D455 全局标定并同步 `configs/calib.yaml` 后，在 Mac 采集命令末尾加 `--cameras wrist global` 即可用双视角。
+服务器通过 [RealSense 深度到彩色相机的外参](https://github.com/realsenseai/librealsense/blob/master/include/librealsense2/h/rs_sensor.h#L107-L111)和手眼标定，将深度点换到 Base 下，逐点检查自碰撞及可见障碍物。相机盲区和无效深度区仍是未知区域。
+
+完成[全局 D457 标定](../../docs/calibration/全局相机标定步骤.md)并同步 `configs/calib.yaml` 后，可在 Mac 的采集命令末尾加 `--cameras global` 仅用全局相机。两台均已标定时，加 `--cameras wrist global` 使用双视角。
 
 当前按[项目配置](../../configs/e05_pro.yaml)要求整段不超过 60 s，抓取中心终点误差不超过 2 mm、1°。这是模型计算误差，实物到位精度需单独测量。

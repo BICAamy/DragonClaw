@@ -13,7 +13,7 @@ from scipy.spatial.transform import Rotation
 
 from .bridge import joint_targets
 from .e05 import E05, JOINTS, ROOT, pose
-from .ora_model import OUTPUT, ROBOT, TOOL, parity_samples, readings
+from .ora_model import OUTPUT, ROBOT, TOOL, export, parity_samples, readings
 from .send_commands import TCP_SPEED, TCP_ACCELERATION, ANGULAR_SPEED, ANGULAR_ACCELERATION
 
 RUNTIME = ROOT.parent / "ora-runtime"
@@ -66,7 +66,7 @@ def plan_request(arm, q, goal, world):
     })
 
 
-def planner(directory, world_model):
+def planner(directory, world_model, robot_file):
     from ora.environment.controllers.motion_planner import MotionPlannerClient
     from ora.environment.controllers.motion_retime import TimingClient
 
@@ -74,7 +74,7 @@ def planner(directory, world_model):
         implementation="curobo_v2", root=RUNTIME / "curobo",
         required_revision=(ROOT / "tools/ora/curobo.commit").read_text().strip(),
         python_executable=RUNTIME / "motion-gpu/bin/python", device="cuda:0",
-        robot=ROBOT, robot_file=OUTPUT / "robot.yml", world_model=world_model,
+        robot=ROBOT, robot_file=robot_file, world_model=world_model,
         output_root=directory, request_timeout_s=600,
         timing=TimingClient(RUNTIME / "motion-timing/bin/python", directory / "timing.stderr.log"),
     )
@@ -131,7 +131,11 @@ def run(arm, q, goal, world, directory):
     """q 为弧度，goal 为 Base 下的抓取中心矩阵，平移单位为米。"""
     request = plan_request(arm, q, goal, world)
     (directory / "request.json").write_text(json.dumps(request, indent=2))
-    with closing(planner(directory, world["model"])) as client:
+    # 每次规划使用当前标定，避免复用换相机前的碰撞模型。
+    model = export(arm, directory)
+    if arm.wrist is None:
+        print("腕部相机待标定，本次碰撞检查不含相机")
+    with closing(planner(directory, world["model"], model)) as client:
         print("正在加载 cuRobo，首次启动需要编译 GPU 内核", flush=True)
         check_fk(client, arm, q)
         print("正在规划路径并计算每个点的时间", flush=True)

@@ -11,7 +11,7 @@ import numpy as np
 import yaml
 
 from dragonclaw.robot import bridge
-from dragonclaw.robot.e05 import E05, FLANGE, JOINTS, ROOT, load_yaml, pose
+from dragonclaw.robot.e05 import E05, FLANGE, JOINTS, load_yaml, pose
 from dragonclaw.robot.ora_model import export, fixture, parity_samples, readings
 from dragonclaw.robot.read_state import show_limits
 
@@ -37,18 +37,30 @@ class ModelTests(unittest.TestCase):
 
     def test_cameras(self):
         with tempfile.TemporaryDirectory() as tmp:
-            config = load_yaml(ROOT / "configs/calib.yaml")
-            config.pop("global", None)
+            config = {"tool": self.arm.calib["tool"]}
             path = Path(tmp) / "calib.yaml"
             path.write_text(yaml.safe_dump(config))
             arm = E05(path)
+            self.assertNotIn("wrist_color", arm.frames(np.zeros(6)))
+            with self.assertRaisesRegex(ValueError, "T_flange_wrist"):
+                arm.point_in_base("wrist", [0, 0, 0], np.zeros(6))
             with self.assertRaisesRegex(ValueError, "T_base_global"):
                 arm.point_in_base("global", [0, 0, 0])
-            expected = arm.wrist[:3, 3] * 1000 + [0, 0, 1204]
-            np.testing.assert_allclose(arm.point_in_base("wrist", [0, 0, 0], np.zeros(6)), expected)
+            model = export(arm, Path(tmp))
+            self.assertNotIn("wrist_color", model.read_text())
+            self.assertNotIn("wrist_color", (Path(tmp) / "e05_pro.urdf").read_text())
+
+            wrist = np.eye(4)
+            wrist[:3, 3] = [10, 20, 30]
+            config["wrist"] = {"translation_unit": "mm", "T_flange_wrist": wrist.tolist()}
             config["global"] = {"translation_unit": "m", "T_base_global": pose([10, 20, 30, 0, 0, 90]).tolist()}
             path.write_text(yaml.safe_dump(config))
-            np.testing.assert_allclose(E05(path).point_in_base("global", [100, 0, 0]), [10, 120, 30])
+            arm = E05(path)
+            np.testing.assert_allclose(arm.point_in_base("wrist", [0, 0, 0], np.zeros(6)), [10, 20, 1234])
+            np.testing.assert_allclose(arm.point_in_base("global", [100, 0, 0]), [10, 120, 30])
+            kin = load_yaml(export(arm, Path(tmp)))["robot_cfg"]["kinematics"]
+            self.assertIn("wrist_color", kin["collision_spheres"])
+            self.assertIn("wrist_color_joint", Path(kin["urdf_path"]).read_text())
 
     def test_export(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -56,7 +68,7 @@ class ModelTests(unittest.TestCase):
             self.assertTrue(Path(kin["urdf_path"]).exists())
             self.assertEqual(kin["cspace"]["joint_names"], JOINTS)
             self.assertEqual(kin["tool_frames"], ["grasp_tcp"])
-            self.assertEqual(len(kin["collision_link_names"]), 10)
+            self.assertEqual(len(kin["collision_link_names"]), 9 if self.arm.wrist is None else 10)
             self.assertEqual(len(fixture(self.arm, parity_samples(self.arm))["chain"]), 6)
             np.testing.assert_allclose(np.degrees(self.arm.upper), [360, 135, 153, 360, 180, 360])
             np.testing.assert_allclose(self.arm.lower, -self.arm.upper)

@@ -40,11 +40,11 @@ cd /home/ubuntu/LSL/DragonClaw
 
 1. 在 Mac 运行 `python -m dragonclaw.robot.read_state --limits`，读取控制箱的位置、速度、加速度和加加速度上限。此命令只读。
 2. 用卡尺测全闭、半开、全开时的内距，填入 [opening_mm](../../../configs/e05_pro.yaml)。核实指尖朝向、安装厚度和腕部支架尺寸。
-3. 按[全局相机标定步骤](../../../docs/calibration/全局相机标定步骤.md)完成标定。程序自动读取 [calib.yaml](../../../configs/calib.yaml) 的 `global.T_base_global`。标定有更新时重新生成规划模型。
+3. 固定并标定[腕部 D455](../../../docs/calibration/腕部相机标定步骤.md) 和[全局 D457](../../../docs/calibration/全局相机标定步骤.md)，将 [calib.yaml](../../../configs/calib.yaml) 同步到服务器。程序分别读取 `wrist.T_flange_wrist` 和 `global.T_base_global`。未标定腕部相机时，模型只含机械臂和夹爪。
 
 ## 模型依据
 
 - [华沿 Elfin-P 原文件](https://github.com/huayan-robotics/elfin_p_robot/blob/615d7d6d02094c12637f85977a708ad92304710f/elfin_description/urdf/elfin5.urdf.xacro)保留在 `source/`，许可见 `LICENSE.txt`。按[力控版尺寸图](../../../docs/roboArm/华沿机器人E05-Pro.pdf)把 J5 到法兰从 180 改为 184 mm，沿法兰 +Z 增加 4 mm。[关节额定范围](https://www.huayan-robotics.com/elfin-pro)写在 URDF 中，原文件力矩字段为 0。cuRobo 要求上下限不同，导出的运动学副本使用 `effort=1` 占位，关闭动力学计算。该值不能用作实机力矩限值。规划速度、加速度、加加速度是项目测试值。
 - [机械臂 STEP](../../../docs/roboArm/E05-Pro.STEP) 按底座和六段连杆分别拟合为[碰撞球](spheres_mm.yaml)。夹爪按[原装尺寸图](../../../docs/roboClamp/PGC-50-35-O-S_2D尺寸图_v1.0_20230310.PDF)和[厂家行程](https://www.dh-robotics.com/product/pgc)建模。指尖用扫过的整体区域近似，包含两指间的空隙，暂不能判断接触抓取。
-- [D456 外壳](https://www.realsenseai.com/products/d456-usb/)相对 RGB 光心的位置为估计值。支架、线缆、工作台和环境障碍物尚未建模。
+- [D455 外壳](https://www.realsenseai.com/wp-content/uploads/2026/03/RealSense-D400-Series-Datasheet-Mar-2026.pdf#page=67)宽、高、深为 124 × 29 × 26 mm。外壳中心相对 RGB 光心的位置为估计值。支架、线缆、工作台和环境障碍物尚未建模。
 - [ORA v0.1.0 适配说明](https://github.com/fast-rua/ORA/blob/ccd1801ebec262ad5764af163519c14260c943a4/docs/developer/add-backend.md)对应本项目的[机型注册补丁](../../../tools/ora/e05_pro.patch)。

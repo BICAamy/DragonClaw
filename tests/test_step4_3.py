@@ -10,6 +10,7 @@ import unittest
 import xml.etree.ElementTree as ET
 
 import numpy as np
+import yaml
 
 from dragonclaw.robot.e05 import E05, JOINTS, URDF, load_yaml
 from dragonclaw.robot.motion_scene import color_from_depth, load_scene
@@ -62,17 +63,21 @@ class PlanningTests(unittest.TestCase):
         from ora.environment.controllers import depth_world, motion_planner
 
         with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "calib.yaml"
+            wrist = {"serial": "test", "translation_unit": "m", "T_flange_wrist": np.eye(4).tolist()}
+            config.write_text(yaml.safe_dump({"tool": self.arm.calib["tool"], "wrist": wrist}))
+            arm = E05(config)
             path = Path(tmp) / "scene.npz"
             color_depth = np.eye(4)
             color_depth[0, 3] = 0.032
-            np.savez(path, joints_deg=self.degrees, position=1000, wrist_serial=self.arm.calib["wrist"]["serial"],
+            np.savez(path, joints_deg=self.degrees, position=1000, wrist_serial=wrist["serial"],
                      wrist_K=np.eye(3), wrist_T_color_depth=color_depth, wrist_depth_m=[[0.4]])
-            q, world = load_scene(path, self.arm, Path(tmp))
+            q, world = load_scene(path, arm, Path(tmp))
             data = depth_world.read_world_inputs(Path(world["input"]["path"]), world["input"]["sha256"])
             np.testing.assert_allclose(data.joint_positions, self.q)
-            np.testing.assert_allclose(data.cameras[0].cam2world_cv, self.arm.frames(q)["wrist_color"] @ color_depth)
+            np.testing.assert_allclose(data.cameras[0].cam2world_cv, arm.frames(q)["wrist_color"] @ color_depth)
             for scene in (world, {"model": "none"}):
-                request = plan_request(self.arm, q, self.start, scene)
+                request = plan_request(arm, q, self.start, scene)
                 self.assertEqual(request["goal"]["tool_frame"], TOOL)
                 self.assertEqual(request["timing"]["tick_s"], 0.004)
                 motion_planner.validate_check_request({

@@ -49,7 +49,7 @@ class E05:
         self.grasp = pose(tool["GraspTCP"])
         if not np.allclose(self.probe[:3, 3] - self.grasp[:3, 3], [0, 0, tool["L"] / 1000]):
             raise ValueError("当前标定要求针尖沿法兰 +Z 伸出 L，请核对两个 TCP")
-        self.wrist = camera_matrix(self.calib["wrist"], "T_flange_wrist")
+        self.wrist = camera_matrix(self.calib["wrist"], "T_flange_wrist") if "wrist" in self.calib else None
         self.global_camera = camera_matrix(self.calib["global"], "T_base_global") if "global" in self.calib else None
 
         self.chain = []
@@ -81,7 +81,8 @@ class E05:
         flange = result[FLANGE]
         result["probe_tcp"] = flange @ self.probe
         result["grasp_tcp"] = flange @ self.grasp
-        result["wrist_color"] = flange @ self.wrist
+        if self.wrist is not None:
+            result["wrist_color"] = flange @ self.wrist
         if self.global_camera is not None:
             result["global_color"] = self.global_camera
         return result
@@ -93,6 +94,8 @@ class E05:
             if matrix is None:
                 raise ValueError("尚未标定全局相机，缺少 global.T_base_global")
         elif camera == "wrist":
+            if self.wrist is None:
+                raise ValueError("尚未标定腕部相机，缺少 wrist.T_flange_wrist")
             matrix = self.frames(joints_rad)["wrist_color"]
         else:
             raise ValueError("相机应为 wrist 或 global")

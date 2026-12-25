@@ -39,11 +39,12 @@ def collision_spheres(arm):
         for a in np.arange(10) * math.pi / 5:
             rows["pgc_fingers"].append([ring * math.cos(a), ring * math.sin(a), z, math.hypot(edge, depth / 4)])
 
-    wrist = arm.config["wrist"]
-    x, y, z = wrist["center_mm"]
-    w, h, d = wrist["dimensions_mm"]
-    r = math.hypot(w / 10, h / 2, d / 2)
-    rows["wrist_color"] = [[x + i * w / 5, y, z, r] for i in range(-2, 3)]
+    if arm.wrist is not None:
+        wrist = arm.config["wrist"]
+        x, y, z = wrist["center_mm"]
+        w, h, d = wrist["dimensions_mm"]
+        r = math.hypot(w / 10, h / 2, d / 2)
+        rows["wrist_color"] = [[x + i * w / 5, y, z, r] for i in range(-2, 3)]
     return {name: [{"center": [round(float(v) / 1000, 7) for v in xyz], "radius": round(r / 1000, 7)}
                    for *xyz, r in balls] for name, balls in rows.items()}
 
@@ -63,6 +64,8 @@ def write_urdf(arm, spheres, path):
     mount[:2, 3] = arm.grasp[:2, 3]
     for name, offset in (("pgc_body", mount), ("pgc_fingers", mount),
                          (TOOL, arm.grasp), ("wrist_color", arm.wrist)):
+        if offset is None:
+            continue
         ET.SubElement(robot, "link", name=name)
         joint = ET.SubElement(robot, "joint", name=name + "_joint", type="fixed")
         ET.SubElement(joint, "parent", link=FLANGE)
@@ -89,7 +92,9 @@ def export(arm, output=OUTPUT):
     links = list(spheres)
     # 顺序为底座、J1 至 J6、夹爪本体、指尖、腕部相机。相邻连杆和刚性连接件不互检。
     body = ["elfin_base"] + [f"elfin_link{i}" for i in range(1, 7)]
-    hand = [body[-1], "pgc_body", "pgc_fingers", "wrist_color"]
+    hand = [body[-1], "pgc_body", "pgc_fingers"]
+    if "wrist_color" in spheres:
+        hand.append("wrist_color")
     ignore = {a: [b] for a, b in zip(body, body[1:])}
     ignore.update({name: hand[i + 1:] for i, name in enumerate(hand[:-1])})
     plan = arm.config["planning"]
@@ -189,6 +194,7 @@ def main():
     record = fixture(arm, samples)
     (model.parent / "fk_parity.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
     print("规划模型", model)
+    print("腕部相机", "已加载" if arm.wrist is not None else "待标定，未加入碰撞模型")
     print("全局相机", "已加载" if arm.global_camera is not None else "待标定")
     if args.ora:
         check_ora(args.ora, model, samples, tolerance)

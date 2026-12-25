@@ -2,9 +2,10 @@
 
     python -m dragonclaw.calib.charuco board                       生成腕部标定板
     python -m dragonclaw.calib.charuco board-global                生成全局标定板
-    sudo "$(which python)" -m dragonclaw.calib.charuco wrist       腕部相机标定（D456）
-    sudo "$(which python)" -m dragonclaw.calib.charuco global      全局相机标定（D455）
+    sudo "$(which python)" -m dragonclaw.calib.charuco wrist       腕部 D455
+    sudo "$(which python)" -m dragonclaw.calib.charuco global      全局 D457
 
+单独接入要标定的相机，或加 --serial 指定序列号。
 按键：空格 保存一组 | S 求解并保存 | V 打印 0 号角点在基座下的坐标 | Esc 退出
 """
 
@@ -19,8 +20,6 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 import yaml
 
-WRIST_SERIAL = "336222301008"   # D456
-GLOBAL_SERIAL = "252222300139"  # D455
 ROBOT_IP = "192.168.0.10"
 HELD_OUT = 5                    # 最后 5 组不参与求解，只用来检查
 
@@ -140,8 +139,7 @@ def read_base_flange(cps):
 def estimate_board(rs, intrinsics, board, detector, image):
     """返回 (T_camera_board, 重投影误差px, 角点, 编号)；看不到足够角点时返回 None。
 
-    先用 RealSense 自己的去畸变公式把角点变成“无畸变像素”，再交给 OpenCV solvePnP，
-    这样不用关心 D456 彩色镜头的畸变模型（Inverse Brown-Conrady）和 OpenCV 是否一致。
+    用 RealSense SDK 按当前相机的畸变模型校正角点，再交给 OpenCV solvePnP。
     """
     corners, ids, _, _ = detector.detectBoard(image)
     if ids is None or len(ids) < 6 or board.checkCharucoCornersCollinear(ids):
@@ -229,10 +227,22 @@ def save_result(args, metadata, samples, directory):
 
 # ---------------- 采集主循环 ----------------
 
+def camera_serial(rs, context, serial):
+    if serial:
+        return serial
+    devices = context.query_devices()
+    if len(devices) != 1:
+        raise SystemExit(f"检测到 {len(devices)} 台相机。请单独接入要标定的相机，或用 --serial 指定序列号。")
+    return devices[0].get_info(rs.camera_info.serial_number)
+
+
 def collect(args):
     import pyrealsense2 as rs
     from dragonclaw.robot.CPS import CPSClient
 
+    context = rs.context()
+    serial = camera_serial(rs, context, args.serial)
+    print(f"标定 {args.mode}，相机序列号 {serial}")
     board = make_board(args)
     detector = cv2.aruco.CharucoDetector(board)
     corner0 = np.r_[board.getChessboardCorners()[0], 1.0]
@@ -242,9 +252,9 @@ def collect(args):
     if code:
         raise RuntimeError(f"连接机械臂 {args.robot_ip}:{args.robot_port} 失败，错误码 {code}")
 
-    pipeline = rs.pipeline()
+    pipeline = rs.pipeline(context)
     config = rs.config()
-    config.enable_device(args.serial)
+    config.enable_device(serial)
     config.enable_stream(rs.stream.color, 640, 480, rs.format.bgr8, 30)
     profile = pipeline.start(config)
     intr = profile.get_stream(rs.stream.color).as_video_stream_profile().get_intrinsics()
@@ -252,7 +262,7 @@ def collect(args):
     directory = Path(args.data_dir) / args.mode / datetime.now().strftime("%Y%m%d_%H%M%S")
     make_directory(directory)
     metadata = {
-        "mode": args.mode, "serial": args.serial, "board": board_parameters(args),
+        "mode": args.mode, "serial": serial, "board": board_parameters(args),
         "width": intr.width, "height": intr.height,
         "K": [[intr.fx, 0, intr.ppx], [0, intr.fy, intr.ppy], [0, 0, 1]],
         "distortion_model": str(intr.model), "coeffs": list(intr.coeffs),
@@ -323,11 +333,11 @@ def collect(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="mode", required=True)
-    for mode, board, serial in (
-        ("board", WRIST_BOARD, None),
-        ("board-global", GLOBAL_BOARD, None),
-        ("wrist", WRIST_BOARD, WRIST_SERIAL),
-        ("global", GLOBAL_BOARD, GLOBAL_SERIAL),
+    for mode, board in (
+        ("board", WRIST_BOARD),
+        ("board-global", GLOBAL_BOARD),
+        ("wrist", WRIST_BOARD),
+        ("global", GLOBAL_BOARD),
     ):
         command = commands.add_parser(mode)
         command.add_argument("--squares-x", type=int)
@@ -336,12 +346,12 @@ def main():
         command.add_argument("--marker-mm", type=float)
         command.add_argument("--dictionary")
         command.set_defaults(**board)
-        if serial is None:
+        if mode.startswith("board"):
             command.set_defaults(run=generate_board)
             command.add_argument("--output", default=f"data/calibration/{mode}")
             continue
         command.set_defaults(run=collect)
-        command.add_argument("--serial", default=serial)
+        command.add_argument("--serial", help="单台相机自动读取。多台相机用 rs_receive --list 查看序列号")
         command.add_argument("--robot-ip", default=ROBOT_IP)
         command.add_argument("--robot-port", type=int, default=10003)
         command.add_argument("--data-dir", default="data/calibration")

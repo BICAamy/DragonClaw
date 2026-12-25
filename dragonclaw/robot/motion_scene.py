@@ -84,6 +84,10 @@ def main():
     from ..calib.charuco import give_back_to_user, make_directory
 
     calib = load_yaml(ROOT / "configs/calib.yaml")
+    for name in args.cameras:
+        if name not in calib:
+            camera = "腕部 D455" if name == "wrist" else "全局 D457"
+            parser.error(f"请先标定{camera}，再采集深度图")
     data = {}
     robot = RobotCommands(args.ip, 10003)
     with closing(robot.connection):
@@ -92,8 +96,6 @@ def main():
         if not state.initialized or state.status != 1:
             raise ValueError("本次规划使用已初始化、空载且静止的夹爪")
         for name in args.cameras:
-            if name not in calib:
-                raise ValueError(f"{name} 相机待标定")
             frame = capture(calib[name]["serial"])
             data.update({name + "_" + key: value for key, value in frame.items()})
         joints = robot.read_pose()[:6]
