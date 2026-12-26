@@ -1,4 +1,4 @@
-"""在服务器为 E05-Pro 规划一段空爪运动，只保存结果。"""
+"""在服务器规划 E05-Pro 的空爪运动或带物搬运轨迹。"""
 
 import argparse
 from contextlib import closing
@@ -27,9 +27,9 @@ def xyzw(frame):
 def target_pose(start, goal, delta):
     """目标是 Base 下的抓取中心。相对移动保留起点朝向。"""
     if goal is not None:
-        return pose(goal)
+        return pose(np.asarray(goal, dtype=float).reshape(6))
     target = start.copy()
-    target[:3, 3] += np.asarray(delta) / 1000
+    target[:3, 3] += np.asarray(delta, dtype=float).reshape(3) / 1000
     return target
 
 
@@ -96,6 +96,25 @@ def check_fk(client, arm, q):
     print("cuRobo 抓取中心核对通过", flush=True)
 
 
+def collision_message(info):
+    link = info.get("link")
+    part = {"pgc_fingers": "指尖", "pgc_body": "夹爪本体", "wrist_color": "腕部相机"}.get(link, link)
+    message = "自碰撞" if link == "self_collision" else f"{part or '机械臂'}与场景碰撞"
+    if info.get("penetration_m") is not None:
+        message += f"，模型重叠 {info['penetration_m'] * 1000:.2f} mm"
+    return message
+
+
+def failure_message(answer):
+    """ORA 有时将目标碰撞归入 goal_unreachable，具体原因在逆解诊断中。"""
+    diagnosis = (answer.get("detail") or {}).get("goal_diagnosis") or {}
+    if diagnosis.get("cause") == "robot_in_collision":
+        return collision_message(diagnosis)
+    reason = answer["reason"]
+    return {"goal_in_collision": "目标位姿发生碰撞",
+            "goal_unreachable": "未找到可行逆解（goal_unreachable）"}.get(reason, reason)
+
+
 def check_path(client, request, rows):
     """逐点复查自碰撞，以及深度图覆盖的环境障碍物。"""
     from ora.environment.controllers import motion_planner as mp
@@ -107,8 +126,7 @@ def check_path(client, request, rows):
             "allowed_links": [], "tolerance_m": 0.0,
         })
         if result["status"] == "blocked":
-            hit = "自碰撞" if result["link"] == "self_collision" else f"{result['link']} 与场景碰撞"
-            raise ValueError(f"第 {i + result['first_blocked_row'] + 1} 点{hit}")
+            raise ValueError(f"轨迹第 {i + result['first_blocked_row'] + 1} 点，{collision_message(result)}")
         if result["status"] == "error":
             raise RuntimeError(result["detail"]["error"])
 
@@ -127,12 +145,12 @@ def verify_trajectory(arm, answer, start_deg, goal):
     return points, distance, angle
 
 
-def run(arm, q, goal, world, directory):
+def run(arm, q, goal, world, directory, *, payload=None):
     """q 为弧度，goal 为 Base 下的抓取中心矩阵，平移单位为米。"""
     request = plan_request(arm, q, goal, world)
     (directory / "request.json").write_text(json.dumps(request, indent=2))
     # 每次规划使用当前标定，避免复用换相机前的碰撞模型。
-    model = export(arm, directory)
+    model = export(arm, directory, payload=payload)
     if arm.wrist is None:
         print("腕部相机待标定，本次碰撞检查不含相机")
     with closing(planner(directory, world["model"], model)) as client:
@@ -142,7 +160,7 @@ def run(arm, q, goal, world, directory):
         answer = client.plan(request)
         if answer["status"] != "planned":
             (directory / "failure.json").write_text(json.dumps(answer, ensure_ascii=False))
-            raise RuntimeError(f"ORA 规划失败 {answer['reason']}，详见 {directory / 'failure.json'}")
+            raise RuntimeError(f"ORA 规划失败，{failure_message(answer)}。详见 {directory / 'failure.json'}")
         points, distance, angle = verify_trajectory(arm, answer, np.degrees(q), goal)
         trajectory = answer["trajectory"]
         print(f"正在复查 {len(points)} 个轨迹点的碰撞情况", flush=True)
@@ -151,11 +169,48 @@ def run(arm, q, goal, world, directory):
     times = np.arange(len(points)) * trajectory["dt_s"]
     np.savetxt(directory / "trajectory.csv", np.column_stack((times, points)), fmt="%.9f",
                delimiter=",", header="t_s,J1_deg,J2_deg,J3_deg,J4_deg,J5_deg,J6_deg", comments="")
-    (directory / "plan.json").write_text(json.dumps(answer, ensure_ascii=False, allow_nan=False))
+    # 持物轨迹由放置、检查或交接技能下发。独立的空爪执行命令只读取 plan.json。
+    filename = "carry.json" if payload else "plan.json"
+    (directory / filename).write_text(json.dumps(answer, ensure_ascii=False, allow_nan=False))
     print(f"规划通过，共 {len(points)} 点，间隔 {trajectory['dt_s'] * 1000:g} ms，时长 {times[-1]:.3f} s")
     print(f"抓取中心终点误差 {distance:.3f} mm，{angle:.3f}°")
     print("终点关节角（°）", np.round(points[-1], 4))
     return answer
+
+
+def add_target_args(parser, *, required):
+    target = parser.add_mutually_exclusive_group(required=required)
+    target.add_argument("--delta", nargs=3, type=float, metavar=("DX", "DY", "DZ"), help="Base 下平移 mm")
+    target.add_argument("--goal", nargs=6, type=float, metavar=("X", "Y", "Z", "RX", "RY", "RZ"),
+                        help="Base 下抓取中心的目标位姿（mm、°）")
+
+
+def new_directory():
+    # 4.2 生成的副本含 E05-Pro 注册表，子进程也会从这里加载 ORA。
+    runtime = str(OUTPUT / "runtime")
+    if runtime not in sys.path:
+        sys.path.insert(0, runtime)
+    directory = OUTPUT / "plans" / datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    directory.mkdir(parents=True)
+    return directory
+
+
+def plan(arm, *, scene=None, start_deg=None, goal=None, delta=None):
+    """命令行和技能共用同一套场景、规划、逐点复查及保存流程。"""
+    directory = new_directory()
+    if scene is not None:
+        from .motion_scene import load_scene
+        q, world = load_scene(scene, arm, directory)
+    else:
+        q = np.deg2rad(start_deg)
+        world = {"model": "none"}
+        print("碰撞检查范围为机械臂自身及末端组件，未加载环境障碍物")
+    start = arm.frames(q)[TOOL]
+    goal = target_pose(start, goal, delta)
+    print("起点关节角（°）", np.round(np.degrees(q), 4))
+    print("抓取中心 XYZ（mm）", np.round(start[:3, 3] * 1000, 3), "→", np.round(goal[:3, 3] * 1000, 3))
+    print("本次规划目录", directory, flush=True)
+    return run(arm, q, goal, world, directory), directory
 
 
 def main():
@@ -164,30 +219,10 @@ def main():
     source.add_argument("--recorded", action="store_true", help="使用第一组历史实测关节角")
     source.add_argument("--start", nargs=6, type=float, metavar="°", help="起点 J1～J6")
     source.add_argument("--scene", type=Path, help="使用 Mac 同时采集的深度图和关节角")
-    target = parser.add_mutually_exclusive_group(required=True)
-    target.add_argument("--delta", nargs=3, type=float, metavar=("DX", "DY", "DZ"), help="Base 下平移 mm")
-    target.add_argument("--goal", nargs=6, type=float, metavar=("X", "Y", "Z", "RX", "RY", "RZ"),
-                        help="Base 下抓取中心的目标位姿（mm、°）")
+    add_target_args(parser, required=True)
     args = parser.parse_args()
-
-    # 4.2 生成的副本含 E05-Pro 注册表，子进程也会从这里加载 ORA。
-    sys.path.insert(0, str(OUTPUT / "runtime"))
-    arm = E05()
-    directory = OUTPUT / "plans" / datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-    directory.mkdir(parents=True)
-    if args.scene:
-        from .motion_scene import load_scene
-        q, world = load_scene(args.scene, arm, directory)
-    else:
-        q = np.deg2rad(readings()[0]["joints_deg"] if args.recorded else args.start)
-        world = {"model": "none"}
-        print("碰撞检查范围为机械臂自身及末端组件，未加载环境障碍物")
-    start = arm.frames(q)[TOOL]
-    goal = target_pose(start, args.goal, args.delta)
-    print("起点关节角（°）", np.round(np.degrees(q), 4))
-    print("抓取中心 XYZ（mm）", np.round(start[:3, 3] * 1000, 3), "→", np.round(goal[:3, 3] * 1000, 3))
-    print("本次规划目录", directory, flush=True)
-    run(arm, q, goal, world, directory)
+    start = readings()[0]["joints_deg"] if args.recorded else args.start
+    plan(E05(), scene=args.scene, start_deg=start, goal=args.goal, delta=args.delta)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
     python -m dragonclaw.calib.charuco board                       生成腕部标定板
     python -m dragonclaw.calib.charuco board-global                生成全局标定板
-    sudo "$(which python)" -m dragonclaw.calib.charuco wrist       腕部 D455
+    sudo "$(which python)" -m dragonclaw.calib.charuco wrist --serial 252222300139   腕部 D455
     sudo "$(which python)" -m dragonclaw.calib.charuco global      全局 D457
 
 单独接入要标定的相机，或加 --serial 指定序列号。
@@ -227,13 +227,17 @@ def save_result(args, metadata, samples, directory):
 
 # ---------------- 采集主循环 ----------------
 
-def camera_serial(rs, context, serial):
+def color_config(rs, context, serial):
+    config = rs.config()
     if serial:
-        return serial
-    devices = context.query_devices()
-    if len(devices) != 1:
-        raise SystemExit(f"检测到 {len(devices)} 台相机。请单独接入要标定的相机，或用 --serial 指定序列号。")
-    return devices[0].get_info(rs.camera_info.serial_number)
+        config.enable_device(serial)
+    else:
+        # 开流前只数设备，避免在 macOS 上为读取序列号额外打开一次相机。
+        count = len(context.query_devices())
+        if count != 1:
+            raise SystemExit(f"检测到 {count} 台相机。请单独接入要标定的相机，或用 --serial 指定序列号。")
+    config.enable_stream(rs.stream.color, 640, 480, rs.format.bgr8, 30)
+    return config
 
 
 def collect(args):
@@ -241,8 +245,7 @@ def collect(args):
     from dragonclaw.robot.CPS import CPSClient
 
     context = rs.context()
-    serial = camera_serial(rs, context, args.serial)
-    print(f"标定 {args.mode}，相机序列号 {serial}")
+    config = color_config(rs, context, args.serial)
     board = make_board(args)
     detector = cv2.aruco.CharucoDetector(board)
     corner0 = np.r_[board.getChessboardCorners()[0], 1.0]
@@ -253,10 +256,9 @@ def collect(args):
         raise RuntimeError(f"连接机械臂 {args.robot_ip}:{args.robot_port} 失败，错误码 {code}")
 
     pipeline = rs.pipeline(context)
-    config = rs.config()
-    config.enable_device(serial)
-    config.enable_stream(rs.stream.color, 640, 480, rs.format.bgr8, 30)
     profile = pipeline.start(config)
+    serial = profile.get_device().get_info(rs.camera_info.serial_number)
+    print(f"标定 {args.mode}，相机序列号 {serial}")
     intr = profile.get_stream(rs.stream.color).as_video_stream_profile().get_intrinsics()
 
     directory = Path(args.data_dir) / args.mode / datetime.now().strftime("%Y%m%d_%H%M%S")

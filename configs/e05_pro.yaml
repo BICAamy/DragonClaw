@@ -5,6 +5,10 @@ gripper:
   total_height_mm: 124
   open_outer_width_mm: 58
   finger_depth_mm: 13.7
+  pad_width_mm: 11.7
+  pad_height_mm: 13.6
+  # 开合轴在法兰 XY 平面从 +X 朝 +Y 的角度。由 D455 标定图和夹爪 STEP 估计，待实测。
+  jaw_angle_deg: 23
   # 标称开口。测量后依次填写位置反馈 0、500、1000 对应的指尖内距。
   opening_mm: [0, 18.5, 37]
 wrist:

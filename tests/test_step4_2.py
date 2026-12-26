@@ -99,15 +99,49 @@ class BridgeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bridge.joint_targets(arm, dict(path, **change), q)
 
-    def test_delayed_point_does_not_shorten_next_interval(self):
-        # 第二个点晚 3.5 ms，第三个点仍需间隔 4 ms。
-        lateness = iter((0, 0.0035, 0))
+    def test_2811_waypoints_are_buffered_before_start(self):
+        points = np.linspace([-10] * 6, [1] * 6, 2811).tolist()
+        counts = iter([0, 500, 1000, 1500, 2000, 2500, 2811, 2811, 2811])
+        indices = iter([0] * 7 + [3, 2811])
+        moving = iter([1, 1, 0])
+
+        def reply(name, *fields, show):
+            if name == "ReadServoEsJState":
+                return [0, next(indices), next(counts)]
+            if name == "ReadRobotState":
+                return [next(moving), 1] + [0] * 10 + [1]
+            if name == "ReadActPos":
+                return points[-1]
+
         robot = Mock()
-        with patch.object(bridge, "wait_until", side_effect=lambda t: t + next(lateness)):
-            intervals = bridge.stream(robot, [[0] * 6] * 3, 0.004)
-        commands = [call.args[0] for call in robot.request.call_args_list]
-        self.assertEqual(commands, ["StartServo", "PushServoJ", "PushServoJ", "PushServoJ", "GrpStop"])
-        np.testing.assert_allclose(intervals, [7.5, 4.0], atol=1e-5)
+        robot.request.side_effect = reply
+        with patch.object(bridge.time, "sleep") as sleep, \
+                patch.object(bridge.time, "monotonic", side_effect=[0, .03, 11.25, 11.26, 11.27]):
+            bridge.stream(robot, points, 0.004)
+        calls = [call.args for call in robot.request.call_args_list if not call.args[0].startswith("Read")]
+        self.assertEqual([c[0] for c in calls], ["InitServoEsJ"] + ["PushServoEsJ"] * 6
+                         + ["StartServoEsJ", "GrpStop"])
+        self.assertEqual(calls[-2], ("StartServoEsJ", 0, 0.004, 0.05))
+        self.assertEqual([c[2] for c in calls[1:7]], [500] * 5 + [311])
+        rows = np.vstack([np.array(c[3:], dtype=float).reshape(c[2], 7) for c in calls[1:7]])
+        np.testing.assert_array_equal(rows[:, 0], np.arange(2811))
+        np.testing.assert_allclose(rows[:, 1:], points, atol=1e-9)
+        self.assertTrue(all(c.args[0] > .020 for c in sleep.call_args_list))
+
+    def test_refill_only_when_buffer_has_room(self):
+        robot = Mock()
+        state = [1, 1] + [0] * 10 + [1]
+        robot.request.side_effect = [
+            [], [0, 0, 0], [], [0, 0, 2], [],  # 预装前两个点并启动
+            [1, 0, 2], state, [0, 1, 2], state, [],  # 空出位置后补一个点
+            [0, 3, 3], state, [0] * 6, [], [0, 1] + [0] * 10 + [1], [0] * 6,
+        ]
+        with patch.object(bridge, "BUFFER_SIZE", 2), patch.object(bridge, "BATCH_SIZE", 2), \
+                patch.object(bridge.time, "sleep"), \
+                patch.object(bridge.time, "monotonic", side_effect=[0, .03, .06, .09, .10, .11]):
+            bridge.stream(robot, [[0] * 6] * 3, .004)
+        pushes = [c.args for c in robot.request.call_args_list if c.args[0] == "PushServoEsJ"]
+        self.assertEqual([c[2:4] for c in pushes], [(2, 0), (1, 2)])
 
     def test_explicit_plan_and_connection_required(self):
         with self.assertRaises(TypeError):

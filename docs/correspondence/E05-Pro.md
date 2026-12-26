@@ -14,7 +14,7 @@ Mac 作为 TCP 客户端连接控制箱，已确认控制箱 IP 为 `192.168.0.1
 
 **夹爪也走 `10003`。** Mac 发文本命令给控制箱，控制箱通过机械臂末端 RS485 接口与 [PGC-50-35](PGC-50-35.md) 通信。第 3.29、3.30 节分别介绍读取状态和写入目标。
 
-后续项目拟用 **20 Hz 接收状态、15 Hz 发送关节目标点**。15 Hz 是项目暂定值，不是控制箱规定的固定频率；当前 `read_state.py` 只查询一次位姿。
+ORA 整段轨迹走 `10003`。Mac 分批上传，设定更新周期为 4 ms（250 Hz）。命令见第 3.31 节。
 
 控制器内部循环/EtherCAT 通信频率、DataSheet 推送频率、Mac 目标点发送频率，是三个不同的指标。
 
@@ -295,7 +295,7 @@ GrpCloseFreeDriver,0,;
 ```text
 StartServo,0,T_or_gain,lookahead,;
 ```
-| 开启后，开启后持续发送的是 PushServoJ 或 PushServoP；
+手动伺服测试用 `PushServoJ` 或 `PushServoP` 持续更新目标。整段轨迹用第 3.31 节的独立接口。
 
 - `StartServo`：启动在线伺服。
 - `0`：机器人编号。
@@ -540,6 +540,21 @@ WriteHoldingRegisters,0,1,6,259,1,500,;
 写入成功时控制箱回复 `WriteHoldingRegisters,OK,;`。这只表示目标已写入。程序随后用第 3.29 节的命令查询实际位置和夹持状态，判断动作是否完成。
 
 这两条命令适用于 EtherCAT 总线版末端 I/O。读写协议见 [V6 通信协议第 4.15.2～4.15.3 节](../roboArm/HuayanRobotV6控制通信协议接口_V1.0.19.1.pdf#page=262)，其他夹爪命令见 [PGC-50-35 通信说明](PGC-50-35.md)第 4.1 节。
+
+### 3.31 分批发送整段关节轨迹
+
+[bridge.py](../../dragonclaw/robot/bridge.py) 用以下命令操作 0 号机械臂。
+
+| 命令 | 字段含义 |
+|---|---|
+| [`InitServoEsJ,0,;`](https://docs.huayan-robotics.com/robotdocs/communication_protocol/servo-motion/initservoesj.html) | 清空轨迹缓冲区，容量 5000 点 |
+| [`ReadServoEsJState,0,;`](https://docs.huayan-robotics.com/robotdocs/communication_protocol/servo-motion/readservoesjstate.html) | 回复中的三个数依次是写入状态（0 可写，1 暂停写入）、下一点索引、累计收点数 |
+| [`PushServoEsJ,0,N,序号,J1,J2,J3,J4,J5,J6,...,;`](https://docs.huayan-robotics.com/robotdocs/communication_protocol/servo-motion/pushservoesj.html) | 每批 N 个点，最多 500 个。全程从 0 连续编号，每点带 6 个绝对关节角（°） |
+| [`StartServoEsJ,0,0.004,0.05,;`](https://docs.huayan-robotics.com/robotdocs/communication_protocol/servo-motion/startservoesj.html) | 设定更新周期 4 ms，前瞻时间 50 ms |
+
+例如 2811 个点分 6 批上传。Mac 每隔至少 25 ms 查询一次进度，剩余点数 = 累计收点数 − 下一点索引。
+
+两个时间都从发送 `StartServoEsJ` 开始计时。剩余点数为 0 时记录缓冲区取空时间。Mac 用 [`ReadRobotState`](https://docs.huayan-robotics.com/robotdocs/communication_protocol/state/readrobotstate.html) 读取到位标志，用 `ReadActPos` 对照轨迹末点。到位标志为 1 且六个关节各自误差 ≤ 0.05° 时，记下持续满足条件的起始时间。停稳后复核一次。
 
 依据：[V6 通信协议](../roboArm/HuayanRobotV6控制通信协议接口_V1.0.19.1.pdf)第 4 章；`StartServo` 的新参数含义见 [Python SDK 手册](../roboArm/HuayanRobot_Library_Python_V1.1.1.1.pdf)的 Servo 章节。
 

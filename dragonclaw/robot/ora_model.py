@@ -16,6 +16,7 @@ import yaml
 from .e05 import ASSETS, BASE, E05, FLANGE, JOINTS, ROOT, URDF, load_yaml
 
 OUTPUT = ROOT / "data/ora/e05_pro"
+HELD = OUTPUT / "held.txt"
 ROBOT = "e05_pro"
 TOOL = "grasp_tcp"
 
@@ -49,6 +50,12 @@ def collision_spheres(arm):
                    for *xyz, r in balls] for name, balls in rows.items()}
 
 
+def gripper_mount(arm):
+    mount = np.eye(4)
+    mount[:2, 3] = arm.grasp[:2, 3]
+    return mount
+
+
 def write_urdf(arm, spheres, path):
     tree = ET.parse(URDF)
     robot = tree.getroot()
@@ -60,8 +67,7 @@ def write_urdf(arm, spheres, path):
         # 原文件 effort=0 导致 cuRobo 上下限相等。仅供 load_dynamics=False 的解析占位。
         if float(limit.get("effort")) == 0:
             limit.set("effort", "1")
-    mount = np.eye(4)
-    mount[:2, 3] = arm.grasp[:2, 3]
+    mount = gripper_mount(arm)
     for name, offset in (("pgc_body", mount), ("pgc_fingers", mount),
                          (TOOL, arm.grasp), ("wrist_color", arm.wrist)):
         if offset is None:
@@ -82,14 +88,7 @@ def write_urdf(arm, spheres, path):
     tree.write(path, encoding="utf-8", xml_declaration=True)
 
 
-def export(arm, output=OUTPUT):
-    """cuRobo V2 读取绝对路径，因此在运行规划的机器上生成。"""
-    output = output.resolve()
-    output.mkdir(parents=True, exist_ok=True)
-    spheres = collision_spheres(arm)
-    path = output / "e05_pro.urdf"
-    write_urdf(arm, spheres, path)
-    links = list(spheres)
+def self_collision_ignore(spheres):
     # 顺序为底座、J1 至 J6、夹爪本体、指尖、腕部相机。相邻连杆和刚性连接件不互检。
     body = ["elfin_base"] + [f"elfin_link{i}" for i in range(1, 7)]
     hand = [body[-1], "pgc_body", "pgc_fingers"]
@@ -97,6 +96,24 @@ def export(arm, output=OUTPUT):
         hand.append("wrist_color")
     ignore = {a: [b] for a, b in zip(body, body[1:])}
     ignore.update({name: hand[i + 1:] for i, name in enumerate(hand[:-1])})
+    return ignore
+
+
+def export(arm, output=OUTPUT, *, payload=None):
+    """cuRobo V2 读取绝对路径，因此在运行规划的机器上生成。"""
+    output = output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    spheres = collision_spheres(arm)
+    if payload:
+        # 把器械固定到已有指尖连杆。cuRobo 规划和逐点复查都使用这次抓取的形状。
+        offset = np.linalg.inv(gripper_mount(arm)) @ arm.grasp
+        for ball in payload:
+            center = offset[:3, :3] @ ball["center"] + offset[:3, 3]
+            spheres["pgc_fingers"].append({"center": center.tolist(), "radius": float(ball["radius"])})
+    path = output / "e05_pro.urdf"
+    write_urdf(arm, spheres, path)
+    links = list(spheres)
+    ignore = self_collision_ignore(spheres)
     plan = arm.config["planning"]
     cspace = {
         "joint_names": JOINTS,

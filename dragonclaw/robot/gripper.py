@@ -75,8 +75,11 @@ class Gripper:
         if not 0 <= position <= 1000:
             raise ValueError("开口范围为 0～1000")
         self.configure(force=force, speed=speed)
+        before = self.read_state(show=False)
         self._write(0x0103, position)
-        return self._wait(lambda s: s.initialized and s.status in (1, 2, 3), 60)
+        # 写入后可能仍读到上一次的到位反馈。短行程也可能跳过“运动中”。
+        return self._wait(lambda s: s.initialized and s.status in (1, 2, 3)
+                          and (s != before or s.position == position), 60)
 
 
 def show_state(state: GripperState, *, gripping=False):

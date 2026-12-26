@@ -1,6 +1,6 @@
 # Step 4.3　用 ORA 规划一段运动
 
-服务器算出从当前关节角到目标抓取中心的整段轨迹。**本步只保存轨迹，机械臂和夹爪不会动作。**
+在服务器规划，在 Mac 拍摄和执行。
 
 ## 1　安装规划环境
 
@@ -59,3 +59,15 @@ CUDA_VISIBLE_DEVICES=0 ../ora-runtime/ORA/.venv/bin/python -m dragonclaw.robot.o
 完成[全局 D457 标定](../../docs/calibration/全局相机标定步骤.md)并同步 `configs/calib.yaml` 后，可在 Mac 的采集命令末尾加 `--cameras global` 仅用全局相机。两台均已标定时，加 `--cameras wrist global` 使用双视角。
 
 当前按[项目配置](../../configs/e05_pro.yaml)要求整段不超过 60 s，抓取中心终点误差不超过 2 mm、1°。这是模型计算误差，实物到位精度需单独测量。
+
+## 4　查看结果并执行
+
+规划失败时，先看终端给出的原因。若显示“指尖与场景碰撞，模型重叠 13.49 mm”，表示模型预测指尖会进入障碍物。单独的 `goal_unreachable` 只说明没有找到可行逆解。详细诊断保存在本次目录的 `failure.json`。
+
+规划通过后，在 Mac 上用第 3 节生成的时间戳执行空爪轨迹。Mac 优先读取本地 `plan.json`，本地没有就从服务器取回。核对起点后直接运动。
+
+```bash
+python -m dragonclaw.robot.execute_plan 时间戳
+```
+
+终端的两个时间都从伺服启动算起。**缓冲区已空**表示控制箱取完了轨迹点。**关节进入终点误差范围**表示到位标志为 1，且六个关节与末点的偏差均不超过 0.05°。停稳后再核对一次。
