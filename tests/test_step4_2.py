@@ -148,13 +148,44 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(commands.count("ReadCurFSM"), 2)
         self.assertGreaterEqual(sleep.call_args_list[0].args[0], .05)
 
-    def test_missing_first_batch_never_starts(self):
+    def test_descent_reloads_only_its_missing_first_batch(self):
+        q = [-12.957, -82.713, 15.485, 0, 81.802, 59.683]
+        stopped = [0, 1] + [0] * 10 + [1]
+        empty = [0, 0, 0]
         robot = Mock()
-        robot.request.side_effect = lambda name, *a, **kw: [0, 0, 0] if name == "ReadServoEsJState" else []
-        with patch.object(bridge.time, "sleep"), self.assertRaisesRegex(TimeoutError, "已收 0 点，Mac 已发 500 点"):
-            bridge.stream(robot, [[0] * 6] * 1877, .004)
-        self.assertEqual([c.args[0] for c in robot.request.call_args_list if not c.args[0].startswith("Read")],
-                         ["InitServoEsJ", "PushServoEsJ"])
+        robot.request.side_effect = [
+            [], empty, [], *([empty] * 20), stopped, [33], q,
+            [], empty, [], [0, 0, 500], [], [0, 0, 1000], [], [0, 0, 1500], [], [0, 0, 1876],
+            stopped, [33], q, [], [0, 1876, 1876], stopped, q, [], stopped, [33], q,
+        ]
+        with patch.object(bridge.time, "sleep"), redirect_stdout(StringIO()), \
+                patch.object(bridge.time, "monotonic", side_effect=[0, 2, 7.51, 7.52]):
+            bridge.stream(robot, [q] * 1876, .004)
+        sent = [c.args for c in robot.request.call_args_list if not c.args[0].startswith("Read")]
+        self.assertEqual([c[0] for c in sent], ["InitServoEsJ", "PushServoEsJ", "InitServoEsJ"]
+                         + ["PushServoEsJ"] * 4 + ["StartServoEsJ", "GrpStop"])
+        self.assertEqual(sent[1], sent[3])
+        self.assertEqual([c[3] for c in sent[3:7]], [0, 500, 1000, 1500])
+
+    def test_first_batch_recovery_limits(self):
+        idle = [0, 1] + [0] * 10 + [1]
+        q = [0] * 6
+        empty = [0, 0, 0]
+        missing = [[], empty, []] + [empty] * 20
+        for replies, expected, pushes in [
+            (missing + [idle, [33], q] + missing, TimeoutError, 2),
+            (missing + [idle, [33], [1] * 6], RuntimeError, 1),
+            (missing + [idle, [27]], RuntimeError, 1),
+            ([[], empty, [], [0, 0, 10]] + [empty] * 19, TimeoutError, 1),
+            ([[], empty, [], [0, 0, 500], []] + [empty] * 20, TimeoutError, 2),
+        ]:
+            robot = Mock()
+            robot.request.side_effect = replies
+            with patch.object(bridge.time, "sleep"), redirect_stdout(StringIO()), self.assertRaises(expected):
+                bridge.stream(robot, [q] * 1876, .004)
+            names = [c.args[0] for c in robot.request.call_args_list]
+            self.assertEqual(names.count("PushServoEsJ"), pushes)
+            self.assertNotIn("StartServoEsJ", names)
 
     def test_refill_only_when_buffer_has_room(self):
         robot = Mock()

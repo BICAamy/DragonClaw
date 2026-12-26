@@ -62,8 +62,13 @@ def read_joints(robot):
     return np.array(robot.request("ReadActPos", 0, show=False)[:6], dtype=float)
 
 
+class EmptyBatchError(TimeoutError):
+    """整轮查询始终可写，索引和收点数始终为零。"""
+
+
 def wait_buffer(command, sent):
     """等初始化清空旧点或本批点数更新。等待期间只读状态，不重发。"""
+    always_empty = True
     for attempt in range(20):
         # 实机在 Init 返回 OK 后仍能读到上一段计数，首次查询留 50 ms。
         time.sleep(0.05 if sent == 0 and attempt == 0 else POLL_S)
@@ -72,8 +77,18 @@ def wait_buffer(command, sent):
             raise RuntimeError(f"控制箱点位索引 {index}，已收 {count} 点，Mac 已发 {sent} 点")
         if count == sent and (sent > 0 or blocked == 0):
             return blocked, index, count
+        always_empty &= (blocked, index, count) == (0, 0, 0)
     stage = "等待收点" if sent else "清空缓冲区"
-    raise TimeoutError(f"{stage}超时，控制箱状态 {blocked}，索引 {index}，已收 {count} 点，Mac 已发 {sent} 点")
+    error = EmptyBatchError if always_empty else TimeoutError
+    raise error(f"{stage}超时，控制箱状态 {blocked}，索引 {index}，已收 {count} 点，Mac 已发 {sent} 点")
+
+
+def check_restart(robot, start):
+    if robot_state(robot) != (0, 1) or int(robot.request("ReadCurFSM", 0, show=False)[0]) != 33:
+        raise RuntimeError("首批未收到，机械臂未停稳待机，取消重装")
+    error = read_joints(robot) - start
+    if np.max(np.abs(error)) > START_TOL_DEG + 1e-9:
+        raise RuntimeError(f"首批未收到，关节已偏离起点（°）{error.round(4)}，取消重装")
 
 
 def stream(robot, points, dt):
@@ -86,9 +101,22 @@ def stream(robot, points, dt):
     command("InitServoEsJ")
     sent = 0
     started = None
+    reloaded = False
     try:
         while True:
-            blocked, index, count = wait_buffer(command, sent)
+            try:
+                blocked, index, count = wait_buffer(command, sent)
+            except EmptyBatchError:
+                if reloaded or started is not None or sent > BATCH_SIZE:
+                    raise
+                check_restart(robot, points[0])
+                print("控制箱首批收点持续为零，重新初始化并从第 0 点装载一次", flush=True)
+                command("InitServoEsJ")
+                sent = 0
+                reloaded = True
+                continue
+            if started is None and index:
+                raise RuntimeError(f"伺服启动前控制箱点位索引已变为 {index}")
             if started is not None:
                 if index == len(points):
                     drained = time.monotonic() - started
@@ -111,6 +139,8 @@ def stream(robot, points, dt):
             elif started is None:
                 if not sent:
                     raise RuntimeError("控制箱暂不接受 ServoEsJ 点位")
+                if reloaded:
+                    check_restart(robot, points[0])
                 started = time.monotonic()
                 command("StartServoEsJ", dt, 0.05)
 
