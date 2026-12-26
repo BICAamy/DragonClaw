@@ -1,6 +1,6 @@
 # Step 4.4 第五批　检查与交接
 
-把代码同步到服务器，按[第一批](observe.md)重启 Mac 服务并登录服务器。**第一个终端运行 Mac 的 `bridge`，第二个终端运行下面的服务器命令。**
+第一个终端保持 Mac 的 `bridge` 运行。第二个终端沿用[第三批](grasp.md)输入实测夹持段高度 `H`、宽度 `W` 的服务器窗口。
 
 ```bash
 export CUDA_VISIBLE_DEVICES=0
@@ -23,7 +23,7 @@ py=../ora-runtime/ORA/.venv/bin/python
 按[第三批](grasp.md)试夹。**以下命令默认会让真机运动。** 第一条显示“已夹住并提起”后，再执行第二条。
 
 ```bash
-"$py" -m dragonclaw.skills grasp tool1
+"$py" -m dragonclaw.skills grasp tool2 --height-mm "$H" --width-mm "$W"
 "$py" -m dragonclaw.skills inspect
 ```
 
@@ -55,7 +55,7 @@ py=../ora-runtime/ORA/.venv/bin/python
 示教完成后，逐行运行，编号用上一条命令打印的时间戳替换。第一条需要在 Mac 框选器械。后两条接着上一段的规划终点计算，不拍复核图、不下发动作。
 
 ```bash
-"$py" -m dragonclaw.skills grasp tool1 --plan-only
+"$py" -m dragonclaw.skills grasp tool2 --height-mm "$H" --width-mm "$W" --plan-only
 "$py" -m dragonclaw.skills inspect --plan-only --grasp-id 抓取记录编号
 "$py" -m dragonclaw.skills handover --plan-only --from-inspect 检查记录编号
 ```

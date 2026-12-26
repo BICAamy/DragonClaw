@@ -8,7 +8,7 @@ import numpy as np
 
 from ..robot.e05 import E05
 from ..robot.motion_scene import CameraPool
-from ..skills.locate import color_rays
+from ..skills.table import color_rays
 
 
 def jaw_angle(wrist, opened, closed):

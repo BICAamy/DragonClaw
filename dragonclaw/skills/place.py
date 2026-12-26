@@ -82,7 +82,8 @@ def plan_place(arm, record, contact, zone, start_deg, opening, directory):
     if zone:
         check_zone(zone, base_points(release, bottom), others, record["lift_mm"])
     # 下降时器械跟随抓取中心，松开后两指按抓取前的开口沿原路撤回。
-    check_vertical(arm, descent, record["preopen_mm"], base_points(release, surface), others)
+    plane = zone["plane"] if zone else record.get("table_plane")
+    check_vertical(arm, descent, record["preopen_mm"], base_points(release, surface), others, plane=plane)
     return carry, descent, release
 
 

@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from .locate import color_rays
+from .table import color_rays
 
 CLASSES = tuple(f"{i:02d}" for i in range(1, 17))
 

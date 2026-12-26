@@ -42,30 +42,18 @@ def instrument_source(args):
 
 
 def run_locate(args):
-    target = locate(args.object_id, **instrument_source(args), rgb_only=args.rgb_only)
-    source = target["source"]
+    target = locate(args.object_id, **instrument_source(args))
     print("目标", target["object_id"])
-    if source == "rgb":
-        print("RGB 图像位置（像素）", *target["pixel"])
-        yaw = target["image_yaw_deg"]
-        print(f"图像长轴 {yaw}°" if yaw is not None else "图像长轴不明显")
-        print(f"轮廓长 × 宽 {target['length_px']} × {target['width_px']} px。加 --table 可估计 Base 位置")
-    else:
-        if target["base_xyz_mm"] is not None:
-            print("Base 实测表面点（mm）", *target["base_xyz_mm"])
-            print(f"高出桌面 {target['height_mm']} mm，有效点 {target['point_count']}，"
-                  f"距中心 {target['center_offset_mm']} mm，局部 Z 离散度 {target['local_z_mad_mm']} mm")
-        if source != "depth":
-            print("RGB 桌面投影中心 Base XY 估计（mm）", *target["center_xy_mm"])
-        yaw = target["yaw_deg"]
-        label = "实测" if source == "depth" else "桌面投影估计"
-        angle = f"{yaw}°" if yaw is not None else "不明显"
-        print(f"{label}长轴 {angle}，长 × 宽 {target['length_mm']} × {target['width_mm']} mm")
+    print("RGB 投影中心 Base XY（mm）", *target["center_xy_mm"], "该处桌面 Z（mm）", target["table_z_mm"])
+    yaw = target["yaw_deg"]
+    angle = f"{yaw}°" if yaw is not None else "不明显"
+    print(f"长轴 {angle}，投影长 × 宽 {target['length_mm']} × {target['width_mm']} mm")
     print("保存目录", Path(target["scene"]).parent)
 
 
 def run_grasp(args):
-    result = grasp(args.object_id, **instrument_source(args), class_id=args.class_id, plan_only=args.plan_only)
+    result = grasp(args.object_id, **instrument_source(args), class_id=args.class_id,
+                   width_mm=args.width_mm, height_mm=args.height_mm, plan_only=args.plan_only)
     if args.plan_only:
         print("仅规划，未下发运动")
     else:
@@ -156,7 +144,7 @@ def main():
     target = commands.add_parser("locate", help="框选器械并定位，机械臂保持原位")
     target.add_argument("object_id", help="器械实例编号，例如 tool1")
     add_source_args(target)
-    target.add_argument("--rgb-only", action="store_true", help="只用彩色轮廓，忽略深度值")
+    target.add_argument("--rgb-only", action="store_true", help=argparse.SUPPRESS)
     target.set_defaults(run=run_locate)
 
     pick = commands.add_parser("grasp", help="抓取平放的器械并上提",
@@ -164,8 +152,10 @@ def main():
     pick.add_argument("object_id", help="器械实例编号，例如 tool1")
     add_source_args(pick)
     for command in (target, pick):
-        command.add_argument("--table", action="store_true", help="使用 table 命令登记的桌面")
+        command.add_argument("--table", action="store_true", help="用最新登记的桌面覆盖本帧原有的平面参数")
     pick.add_argument("--class-id", help="D1 器械类别编号 01～16")
+    pick.add_argument("--width-mm", type=float, help="夹持段实测宽度，默认由 RGB 轮廓估计")
+    pick.add_argument("--height-mm", type=float, help="平放夹持段从桌面到顶面的实测高度，默认读类别配置")
     pick.add_argument("--plan-only", action="store_true", help="只规划，不下发动作")
     pick.set_defaults(run=run_grasp)
 

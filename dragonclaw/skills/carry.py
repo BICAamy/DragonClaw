@@ -76,6 +76,7 @@ def carry_scene(record, contact, destination, start=None):
     """优先使用起点与目的地的视野。静态图去掉桌上目标，检查图去掉手中目标。"""
     source = (start or record).get("source_scene", record["scene"])
     target = destination["scene"] if destination else record["scene"]
+    measured = contact.get("measured_tcp_mm", contact["target_tcp_mm"])
     cameras, clouds, poses = {}, [], []
     for path in dict.fromkeys((source, target, record["scene"])):
         obs = load_observation(path)
@@ -84,7 +85,7 @@ def carry_scene(record, contact, destination, start=None):
         if not np.any((obs["depth_m"] > 0) & (obs["depth_m"] < 2.5)):
             continue
         tcp = obs["T_base_grasp"] if obs["gripper_status"] == 2 else np.asarray(record["T_base_contact"])
-        camera, cloud = carry_view(obs, base_points(tcp, contact["target_tcp_mm"]))
+        camera, cloud = carry_view(obs, base_points(tcp, measured))
         name = "wrist" if obs["view"] == "wrist" else "agentview"
         if name in cameras:
             name = "agentview" if name == "wrist" else "wrist"

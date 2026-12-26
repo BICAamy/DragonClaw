@@ -13,24 +13,34 @@
 
 3. 在夹爪终端输入 `close`，全闭后在第二个窗口点击同一个点。把输出填入 [e05_pro.yaml](../../configs/e05_pro.yaml) 的 `gripper.jaw_angle_deg`，同步到服务器。夹爪终端输入 `open`，再输入 `quit`。
 
-## 2　先看规划
+## 2　量尺寸，先看规划
 
-按[第一批第 1、2 步](observe.md)启动 Mac 服务并登录服务器。先选一件手柄较厚、深度清晰的器械，平放在桌上。夹爪已初始化且空载。
+按[第二批](locate.md)登记桌面。把新器械 `tool2` 平放在台面上，选一段粗细均匀、贴着桌面的手柄，量两个尺寸。
+
+- **H 高度**　从桌面到夹持段顶部的垂直距离，必填。程序用它修正斜视偏差、计算下降高度。
+- **W 宽度**　沿夹爪开合方向量出的横宽，用来选取匹配的夹持段和计算开口。未提供宽度时由 RGB 估算。
+
+夹爪初始化后保持空载。在服务器输入两个实测值，单位 mm，数字之间用空格隔开。只量了高度时，输入一个数字并省略后面命令的 `--width-mm "$W"`。
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 ../ora-runtime/ORA/.venv/bin/python -m dragonclaw.skills grasp tool1 --plan-only
+export CUDA_VISIBLE_DEVICES=0
+py=../ora-runtime/ORA/.venv/bin/python
+read -rp '夹持段高度 H 和宽度 W（mm） ' H W
+"$py" -m dragonclaw.skills grasp tool2 --height-mm "$H" --width-mm "$W" --plan-only
 ```
 
-在 Mac 框住整件器械，按回车。服务器打印抓取中心、开口和夹持力，检查接近、下降、上提三段轨迹。**这条命令不运动。** 想复用[第二批](locate.md)的框，在命令末尾加 `--scene data/observations/wrist_时间戳`。
+在 Mac 框住整件器械，按回车。程序沿长轴找合适的夹持段，优先选中部。夹爪竖直向下，抓取点和它上方 60 mm 的位置都要在臂展内。服务器检查接近、下降、上提三段轨迹。**这条命令不运动。**
 
-已用标定板[登记桌面](locate.md)时，规划和执行均可加 `--table`。这样框外没有桌面深度也能测量器械高度。抓取使用实测杆身和夹持截面，只有轮廓估计时请拉开拍摄距离重拍。
+想复用上次的画框和桌面，在末尾加 `--scene data/observations/wrist_时间戳`。另加 `--table` 可改用当前登记的桌面。
+
+同类器械反复使用时，把实测值填入 [instruments.yaml](../../configs/instruments.yaml) 对应类别的 `height_mm` 和 `width_mm`。例如类别 01 已填好尺寸，就可以用 `--class-id 01` 替换命令中的 `--height-mm "$H" --width-mm "$W"`。同时传入时以命令行为准。
 
 ## 3　执行抓取
 
-机械臂已使能，人员离开运动范围后，在服务器运行。**重新画框并按回车，规划通过后真机会直接运动。**
+机械臂已使能，人员离开运动范围后，在刚才输入尺寸的服务器终端运行。**重新画框并按回车，规划通过后真机会直接运动。**
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 ../ora-runtime/ORA/.venv/bin/python -m dragonclaw.skills grasp tool1
+"$py" -m dragonclaw.skills grasp tool2 --height-mm "$H" --width-mm "$W"
 ```
 
 ORA 规划到抓取点上方 60 mm。服务器按两指实际开口检查竖直升降路径，一次下发三段轨迹。Mac 控制夹爪预张开，移到上方，下降，闭合。反馈夹住才原路上提，再读一次夹爪状态。检查范围限于机械臂模型和相机可见的有效深度。
@@ -43,16 +53,17 @@ ORA 规划到抓取点上方 60 mm。服务器按两指实际开口检查竖直�
 
 ## 4　记录试夹结果
 
-`tool1` 是这件实物的编号。加 `--class-id 01` 可指定 [D1 器械类别](../../docs/generalDesign/数据集设计.md)。[instruments.yaml](../../configs/instruments.yaml) 中 16 类的实测值暂为空。默认根据抓取处宽度每侧多开 5 mm，最大 37 mm，夹持力和速度先用 20%。试夹后按类别填写，例如 `"01": {opening_mm: 24, force: 20}`。
+`tool2` 是实物编号，`--class-id` 指定 [D1 器械类别](../../docs/generalDesign/数据集设计.md)。夹爪默认在夹持段两侧各多开 5 mm，最大开口 37 mm，夹持力和速度初值为 20%。
 
-服务器 `data/ora/e05_pro/plans/时间戳/grasp.json` 记录选点、夹爪命令和执行反馈。`contact.npz` 保存下降轨迹和抓取中心坐标系下的器械可见点。
+服务器 `data/ora/e05_pro/plans/时间戳/grasp.json` 记录选点、夹爪命令和执行反馈。`contact.npz` 保存下降轨迹和器械的碰撞模型数据。
 
 模块 A 接入后，直接传入[同一帧的检测结果](locate.md)。可给每件器械提供 `class_id`，省略时使用 `class_probs` 中概率最高的类别。数组按 01～16 排列。
 
 ```python
 from dragonclaw.skills import grasp
 
-result = grasp("tool1", observation=obs, detections=detections, plan_only=True)
+result = grasp("tool2", observation=obs, detections=detections,
+               height_mm=H, width_mm=W, plan_only=True)
 ```
 
 下一步按[第四批](place.md)放回原位或放到指定区域。指定区域时，在抓取前先登记放置区。

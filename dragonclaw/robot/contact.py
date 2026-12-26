@@ -7,6 +7,13 @@ from .cartesian import batch_frames
 from .e05 import FLANGE
 from .ora_model import collision_spheres, gripper_mount, self_collision_ignore
 
+TABLE_BAND_MM = 1.5
+
+
+def above_table(xyz, plane):
+    """相对登记桌面的高度，分割器械和判断上方障碍共用同一界限。"""
+    return xyz[:, 2] > xyz[:, :2] @ plane[:2] + plane[2] + TABLE_BAND_MM
+
 
 def finger_clearance(arm, tcp, opening, travel, target, others):
     """指尖沿 Base Z 下降，只有闭合时才允许两指内侧接触目标。"""
@@ -94,7 +101,7 @@ def check_arm(arm, frames, target, others):
             raise ValueError(f"抓取末段 {links[hit[0, 1]]} 与{name}碰撞")
 
 
-def check_vertical(arm, descent, opening, target, others):
+def check_vertical(arm, descent, opening, target, others, *, plane=None):
     """用规划的真实关节角检查末段，升降轨迹互为逆序。"""
     frames = batch_frames(arm, descent["positions"])
     tcp = frames["grasp_tcp"]
@@ -102,10 +109,15 @@ def check_vertical(arm, descent, opening, target, others):
     finger_clearance(arm, tcp[-1], opening, lift, target, others)
     check_arm(arm, frames, target, others)
 
-    # 将器械可见表面沿竖直方向扫过提升高度，查找上方的障碍。
+    # 桌面点仍参与上面的指尖和整臂检查。只有高出桌面的点可能挡住上提。
+    if plane is not None:
+        others = others[above_table(others, plane)]
     dist, idx = cKDTree(target[:, :2]).query(others[:, :2], distance_upper_bound=1.5)
     near = np.isfinite(dist)
     above = others[near, 2] - target[idx[near], 2]
-    if np.any((above > 0) & (above <= lift)):
-        raise ValueError("器械上提路径有其他物体")
+    # 当前 D455 的 Z16 以 1 mm 为一档。同一档相邻像素转到 Base 后也会相差几微米。
+    hit = (above > 0.5) & (above <= lift)
+    if np.any(hit):
+        gap = above[hit].min()
+        raise ValueError(f"器械上提路径有其他物体，{hit.sum()} 个深度点，最近高出器械 {gap:.1f} mm")
     return tcp[-1]

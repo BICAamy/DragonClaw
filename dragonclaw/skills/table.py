@@ -34,6 +34,18 @@ def color_rays(K, coeffs, distortion_model, uv):
     return rays
 
 
+def points_in_base(obs, uv, depth_m):
+    """彩色像素及对应的 Z16 深度（米）转为 Base 三维点（毫米）。"""
+    rays = color_rays(obs["color_K"], obs["color_coeffs"], obs["color_distortion_model"], uv)
+
+    # rs.align 改了像素位置，深度值仍沿原深度相机的 Z 轴。
+    cd = obs["T_color_depth"]
+    z_axis = cd[:3, 2]
+    z_color = (depth_m + cd[:3, 3] @ z_axis) / (rays @ z_axis)
+    base = obs["T_base_color"]
+    return ((rays * z_color[:, None]) @ base[:3, :3].T + base[:3, 3]) * 1000
+
+
 def project_to_plane(obs, uv, plane):
     """彩色像素射线与 z = ax + by + c 的交点。"""
     rays = color_rays(obs["color_K"], obs["color_coeffs"], obs["color_distortion_model"], uv)

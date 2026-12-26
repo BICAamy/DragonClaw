@@ -7,7 +7,8 @@ lift_mm: 60
 vertical_speed_mm_s: 15
 
 classes:
-  # 填写示例  "01": {opening_mm: 24, force: 20}
+  # width_mm 为夹持处横宽，height_mm 为平放时该处顶面离桌面的高度。
+  # 格式示例  "01": {width_mm: 12, height_mm: 8, force: 20}
   "01": {}  # A 剥离子 φ2.5
   "02": {}  # 剥离子 φ3.0
   "03": {}  # 骨凿

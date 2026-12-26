@@ -1,6 +1,6 @@
 # Step 4.4 第四批　放置器械
 
-把代码同步到服务器，按[第一批](observe.md)重启 Mac 服务并登录服务器。以下命令都在服务器的 DragonClaw 根目录运行。
+按[第三批](grasp.md)测量夹持段高度 `H`、宽度 `W`，沿用输入这两个实测值的服务器终端。以下命令在 DragonClaw 根目录运行。
 
 ```bash
 export CUDA_VISIBLE_DEVICES=0
@@ -28,7 +28,7 @@ py=../ora-runtime/ORA/.venv/bin/python
 在 Mac 框出一块能放下整件器械的平整桌面，按回车。服务器把它记为 `tray`，同名重画会更新位置。此时机械臂不动。
 
 ```bash
-"$py" -m dragonclaw.skills grasp tool1
+"$py" -m dragonclaw.skills grasp tool2 --height-mm "$H" --width-mm "$W"
 ```
 
 在 Mac 框住器械，按回车。夹住并提起后运行。
@@ -50,11 +50,11 @@ py=../ora-runtime/ORA/.venv/bin/python
 登记好 `tray` 后，下面两条命令可以连用。把第二行的 `抓取记录编号` 换成第一行打印的时间戳。这两条命令都不下发运动。
 
 ```bash
-"$py" -m dragonclaw.skills grasp tool1 --plan-only
+"$py" -m dragonclaw.skills grasp tool2 --height-mm "$H" --width-mm "$W" --plan-only
 "$py" -m dragonclaw.skills place tray --plan-only --grasp-id 抓取记录编号
 ```
 
-Python 调用为 `register_zone("tray")`、`grasp("tool1")`、`place("tray")`。只在抓取返回 `grasped` 后放置。放置区保存在 `data/ora/e05_pro/zones.json`，每次放置记录在规划目录的 `place.json`。
+Python 调用为 `register_zone("tray")`、`grasp("tool2", height_mm=H, width_mm=W)`、`place("tray")`。只在抓取返回 `grasped` 后放置。放置区保存在 `data/ora/e05_pro/zones.json`，每次放置记录在规划目录的 `place.json`。
 
 搬运优先使用起点和放置区的静态深度图。刚抓起时沿用抓取前的画面，检查后放回时使用检查位的新画面。相机看不到的区域和拍照后新出现的障碍物无法从这些图判断。
 

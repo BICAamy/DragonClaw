@@ -28,17 +28,31 @@ def silhouette(rgb, bbox, mask=None):
     if background > split:
         binary = cv2.bitwise_not(binary)
 
-    # 连接杆身反光造成的窄缺口。主体应覆盖手框的大部分长度。
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-    closed = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, kernel)
-    _, labels, stats, _ = cv2.connectedComponentsWithStats(closed)
-    if len(stats) < 2:
-        return empty
-    main = 1 + stats[1:, cv2.CC_STAT_AREA].argmax()
-    _, _, width, height, area = stats[main]
-    if area < 12 or max(width, height) < 0.6 * max(crop.shape):
-        return empty
-    v, u = np.nonzero(labels == main)
-    if abs(np.median(crop[v, u]) - background) < 15:
-        return empty
-    return np.column_stack((u + x1, v + y1))
+    def component(binary):
+        # 合上杆身反光造成的窄缺口，主体应覆盖手框的大部分长度。
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+        closed = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, kernel)
+        _, labels, stats, _ = cv2.connectedComponentsWithStats(closed)
+        if len(stats) < 2:
+            return empty
+        main = 1 + stats[1:, cv2.CC_STAT_AREA].argmax()
+        _, _, width, height, area = stats[main]
+        if area < 12 or max(width, height) < 0.6 * max(crop.shape):
+            return empty
+        v, u = np.nonzero(labels == main)
+        if abs(np.median(crop[v, u]) - background) < 15:
+            return empty
+        return np.column_stack((u + x1, v + y1))
+
+    outline = component(binary)
+    if len(outline):
+        return outline
+
+    # 反光带或阴影主导阈值时，只看桌面亮度另一侧的对比。
+    if background > split:
+        contrast = np.maximum(crop, int(background))
+        mode = cv2.THRESH_BINARY
+    else:
+        contrast = np.minimum(crop, int(background))
+        mode = cv2.THRESH_BINARY_INV
+    return component(cv2.threshold(contrast, 0, 255, mode | cv2.THRESH_OTSU)[1])
