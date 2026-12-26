@@ -62,6 +62,20 @@ def read_joints(robot):
     return np.array(robot.request("ReadActPos", 0, show=False)[:6], dtype=float)
 
 
+def wait_buffer(command, sent):
+    """等初始化清空旧点或本批点数更新。等待期间只读状态，不重发。"""
+    for attempt in range(20):
+        # 实机在 Init 返回 OK 后仍能读到上一段计数，首次查询留 50 ms。
+        time.sleep(0.05 if sent == 0 and attempt == 0 else POLL_S)
+        blocked, index, count = map(int, command("ReadServoEsJState"))
+        if not 0 <= index <= count or (sent and count > sent):
+            raise RuntimeError(f"控制箱点位索引 {index}，已收 {count} 点，Mac 已发 {sent} 点")
+        if count == sent and (sent > 0 or blocked == 0):
+            return blocked, index, count
+    stage = "等待收点" if sent else "清空缓冲区"
+    raise TimeoutError(f"{stage}超时，控制箱状态 {blocked}，索引 {index}，已收 {count} 点，Mac 已发 {sent} 点")
+
+
 def stream(robot, points, dt):
     """从启动伺服计时，返回缓冲区取空、关节持续到位的时刻及停稳后的关节角。"""
     def command(name, *fields):
@@ -74,9 +88,7 @@ def stream(robot, points, dt):
     started = None
     try:
         while True:
-            blocked, index, count = map(int, command("ReadServoEsJState"))
-            if count != sent or not 0 <= index <= count:
-                raise RuntimeError(f"控制箱点位索引 {index}，已收 {count} 点，Mac 已发 {sent} 点")
+            blocked, index, count = wait_buffer(command, sent)
             if started is not None:
                 if index == len(points):
                     drained = time.monotonic() - started
@@ -101,7 +113,6 @@ def stream(robot, points, dt):
                     raise RuntimeError("控制箱暂不接受 ServoEsJ 点位")
                 started = time.monotonic()
                 command("StartServoEsJ", dt, 0.05)
-            time.sleep(POLL_S)
 
         # 记录连续满足末点误差的起始时间，避免把等待时间算成运动时间。
         reached = None
@@ -125,9 +136,10 @@ def stream(robot, points, dt):
             command("GrpStop")
 
     deadline = time.monotonic() + 2
-    while robot_state(robot)[0]:
+    # GrpStop 后还要等控制箱从停止中回到 StandBy，才可初始化下一段。
+    while robot_state(robot)[0] or int(command("ReadCurFSM")[0]) != 33:
         if time.monotonic() >= deadline:
-            raise TimeoutError("控制箱仍报告运动中")
+            raise TimeoutError("控制箱尚未回到待机状态")
         time.sleep(POLL_S)
     actual = read_joints(robot)
     if not np.allclose(actual, goal, atol=JOINT_TOL_DEG, rtol=0):
@@ -184,8 +196,12 @@ def prepare_segments(robot, arm, job, names, *, start_tol=START_TOL_DEG):
     robot.request("SetOverride", 0, SPEED_OVERRIDE)
 
     def run(name):
-        points = connect_start(arm, read_joints(robot), paths[name])
-        return run_segment(robot, points, job[name]["dt_s"])
+        try:
+            points = connect_start(arm, read_joints(robot), paths[name])
+            return run_segment(robot, points, job[name]["dt_s"])
+        except (ValueError, RuntimeError, OSError) as error:
+            label = {"approach": "接近", "descent": "下降", "lift": "上提", "carry": "搬运", "retreat": "撤回"}
+            raise RuntimeError(f"{label[name]}段，{error}") from error
 
     return run
 

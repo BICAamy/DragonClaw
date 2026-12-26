@@ -552,9 +552,9 @@ WriteHoldingRegisters,0,1,6,259,1,500,;
 | [`PushServoEsJ,0,N,序号,J1,J2,J3,J4,J5,J6,...,;`](https://docs.huayan-robotics.com/robotdocs/communication_protocol/servo-motion/pushservoesj.html) | 每批 N 个点，最多 500 个。全程从 0 连续编号，每点带 6 个绝对关节角（°） |
 | [`StartServoEsJ,0,0.004,0.05,;`](https://docs.huayan-robotics.com/robotdocs/communication_protocol/servo-motion/startservoesj.html) | 设定更新周期 4 ms，前瞻时间 50 ms |
 
-例如 2811 个点分 6 批上传。Mac 每隔至少 25 ms 查询一次进度，剩余点数 = 累计收点数 − 下一点索引。
+例如 2811 个点分 6 批上传。每段初始化后，Mac 等 50 ms 再查询，确认缓冲区已清空且可写才发第一批。每批发完后每隔 25 ms 查询一次，等累计收点数更新，期间不重发。剩余点数 = 累计收点数 − 下一点索引。
 
-两个时间都从发送 `StartServoEsJ` 开始计时。剩余点数为 0 时记录缓冲区取空时间。Mac 用 [`ReadRobotState`](https://docs.huayan-robotics.com/robotdocs/communication_protocol/state/readrobotstate.html) 读取到位标志，用 `ReadActPos` 对照轨迹末点。到位标志为 1 且六个关节各自误差 ≤ 0.05° 时，记下持续满足条件的起始时间。停稳后复核一次。
+两个时间都从发送 `StartServoEsJ` 开始计时。剩余点数为 0 时记录缓冲区取空时间。Mac 用 [`ReadRobotState`](https://docs.huayan-robotics.com/robotdocs/communication_protocol/state/readrobotstate.html) 读取到位标志，用 `ReadActPos` 对照轨迹末点。到位标志为 1 且六个关节各自误差 ≤ 0.05° 时，记下持续满足条件的起始时间。每段结束后，等 [`ReadCurFSM`](https://docs.huayan-robotics.com/robotdocs/communication_protocol/state/readcurfsm.html) 返回 33（待机），再复核关节角并进入下一段。
 
 依据：[V6 通信协议](../roboArm/HuayanRobotV6控制通信协议接口_V1.0.19.1.pdf)第 4 章；`StartServo` 的新参数含义见 [Python SDK 手册](../roboArm/HuayanRobot_Library_Python_V1.1.1.1.pdf)的 Servo 章节。
 

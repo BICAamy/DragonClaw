@@ -98,7 +98,7 @@ class PlanningTests(unittest.TestCase):
         robot = Mock()
         robot.request.side_effect = [
             [], [0, 0, 0], [], [0, 0, 2876], [], [0, 2876, 2876],
-            active, partial, active, goal, [], stopped, goal,
+            active, partial, active, goal, [], stopped, [33], goal,
         ]
         with patch.object(bridge, "BATCH_SIZE", len(points)), patch.object(bridge.time, "sleep"), \
                 patch.object(bridge.time, "monotonic", side_effect=[0, 2.901, 2.905, 11.51, 11.52]):
@@ -106,14 +106,14 @@ class PlanningTests(unittest.TestCase):
         self.assertEqual((drained, elapsed), (2.901, 11.51))
         np.testing.assert_allclose(actual, goal)
         self.assertEqual([c.args[0] for c in robot.request.call_args_list[-6:]],
-                         ["ReadActPos", "ReadRobotState", "ReadActPos", "GrpStop", "ReadRobotState", "ReadActPos"])
+                         ["ReadRobotState", "ReadActPos", "GrpStop", "ReadRobotState", "ReadCurFSM", "ReadActPos"])
 
     def test_partial_motion_cannot_report_success(self):
         state = [0, 1] + [0] * 10 + [1]
         for before, after, expected in ((1, 1, TimeoutError), (0, 1, RuntimeError)):
             robot = Mock()
             robot.request.side_effect = [
-                [], [0, 0, 0], [], [0, 0, 2], [], [0, 2, 2], state, [before] * 6, [], state, [after] * 6,
+                [], [0, 0, 0], [], [0, 0, 2], [], [0, 2, 2], state, [before] * 6, [], state, [33], [after] * 6,
             ]
             with patch.object(bridge.time, "sleep"), \
                     patch.object(bridge.time, "monotonic", side_effect=[0, .03, 2.1, 2.2]), \

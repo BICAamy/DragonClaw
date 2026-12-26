@@ -110,6 +110,8 @@ class BridgeTests(unittest.TestCase):
                 return [0, next(indices), next(counts)]
             if name == "ReadRobotState":
                 return [next(moving), 1] + [0] * 10 + [1]
+            if name == "ReadCurFSM":
+                return [33]
             if name == "ReadActPos":
                 return points[-1]
 
@@ -128,13 +130,39 @@ class BridgeTests(unittest.TestCase):
         np.testing.assert_allclose(rows[:, 1:], points, atol=1e-9)
         self.assertTrue(all(c.args[0] > .020 for c in sleep.call_args_list))
 
+    def test_reset_and_receipt_can_lag_without_resending(self):
+        robot = Mock()
+        stopped = [0, 1] + [0] * 10 + [1]
+        q = [0] * 6
+        robot.request.side_effect = [
+            [], [0, 500, 500], [1, 0, 0], [0, 0, 0],  # 初始化还在清上一段
+            [], [0, 0, 0], [0, 0, 500],  # 首次回读尚未更新
+            [], [0, 500, 500], stopped, q, [], stopped, [27], stopped, [33], q,
+        ]
+        with patch.object(bridge.time, "sleep") as sleep, \
+                patch.object(bridge.time, "monotonic", side_effect=[0, 1, 2, 2.1, 2.2]):
+            bridge.stream(robot, [q] * 500, .004)
+        commands = [c.args[0] for c in robot.request.call_args_list]
+        self.assertEqual(commands.count("PushServoEsJ"), 1)
+        self.assertEqual(commands.index("StartServoEsJ"), 7)
+        self.assertEqual(commands.count("ReadCurFSM"), 2)
+        self.assertGreaterEqual(sleep.call_args_list[0].args[0], .05)
+
+    def test_missing_first_batch_never_starts(self):
+        robot = Mock()
+        robot.request.side_effect = lambda name, *a, **kw: [0, 0, 0] if name == "ReadServoEsJState" else []
+        with patch.object(bridge.time, "sleep"), self.assertRaisesRegex(TimeoutError, "已收 0 点，Mac 已发 500 点"):
+            bridge.stream(robot, [[0] * 6] * 1877, .004)
+        self.assertEqual([c.args[0] for c in robot.request.call_args_list if not c.args[0].startswith("Read")],
+                         ["InitServoEsJ", "PushServoEsJ"])
+
     def test_refill_only_when_buffer_has_room(self):
         robot = Mock()
         state = [1, 1] + [0] * 10 + [1]
         robot.request.side_effect = [
             [], [0, 0, 0], [], [0, 0, 2], [],  # 预装前两个点并启动
             [1, 0, 2], state, [0, 1, 2], state, [],  # 空出位置后补一个点
-            [0, 3, 3], state, [0] * 6, [], [0, 1] + [0] * 10 + [1], [0] * 6,
+            [0, 3, 3], state, [0] * 6, [], [0, 1] + [0] * 10 + [1], [33], [0] * 6,
         ]
         with patch.object(bridge, "BUFFER_SIZE", 2), patch.object(bridge, "BATCH_SIZE", 2), \
                 patch.object(bridge.time, "sleep"), \
