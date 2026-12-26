@@ -1,5 +1,5 @@
 # 试夹初值，开口单位 mm，夹持力和速度单位 %。实测后按 D1 编号覆盖默认值。
-default: {force: 20, speed: 20}
+default: {force: 100, speed: 20}
 # 未指定 opening_mm 时，根据抓取处宽度在两侧各多留 5 mm。
 clearance_mm: 5
 table_gap_mm: 2

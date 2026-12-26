@@ -331,7 +331,7 @@ PushServoP,0,X,Y,Z,Rx,Ry,Rz,UcsX,UcsY,UcsZ,UcsRx,UcsRy,UcsRz,TcpX,TcpY,TcpZ,TcpR
 
 此报文不带移动速度参数，整段运动应先规划成连续的小步目标，再逐点发送。测试程序 `tcp X Y Z Rx Ry Rz [V]` 的 `V` 是最大平移速度（mm/s），默认按空间连续点动取 30；平移加速度为 20 mm/s²。姿态角各分量按 10°/s、10°/s² 规划。
 
-程序启动伺服时发送 `SetOverride,0,1.0,;`，将控制箱速度倍率设为 100%。点动文档没有列出固定加速度值，程序保留上述加速度配置。
+程序启动伺服前发送 `SetOverride,0,0.8,;`，将控制箱速度倍率设为 80%。
 
 发包频率与移动速度分开设置：例如 50 Hz、匀速 10 mm/s，对应每 20 ms 更新一次、相邻点约差 0.2 mm。
 
@@ -543,7 +543,7 @@ WriteHoldingRegisters,0,1,6,259,1,500,;
 
 ### 3.31 分批发送整段关节轨迹
 
-[bridge.py](../../dragonclaw/robot/bridge.py) 用以下命令操作 0 号机械臂。
+[bridge.py](../../dragonclaw/robot/bridge.py) 在每次运动任务开始前发送一次 `SetOverride,0,0.8,;`。接近、下降、上提共用这次设置。ORA 的速度上限和 4 ms 采样周期保持不变。
 
 | 命令 | 字段含义 |
 |---|---|

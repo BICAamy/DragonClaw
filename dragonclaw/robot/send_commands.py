@@ -13,10 +13,10 @@ ANGULAR_SPEED = 10.0       # 空间点动的姿态角速度上限，°/s
 ANGULAR_ACCELERATION = 10.0  # 姿态角各分量，°/s²
 JOINT_SPEED = 10.0         # 关节点动速度，°/s
 JOINT_ACCELERATION = 10.0  # °/s²
-SPEED_OVERRIDE = 1.0       # 控制箱速度倍率，1.0 = 100%
+SPEED_OVERRIDE = 0.8       # 控制箱速度倍率，手动伺服和 ORA 共用
 
 
-HELP = """
+HELP = f"""
 enable                         使能
 disable                        失能
 state                          读取使能、运动、错误状态
@@ -32,7 +32,7 @@ quit                           退出
 
 例如 servo 50 0.05：50 Hz，前瞻 0.05 s，StartServo 的周期填 0.02 s。
 例如 servo 250 0.05 8000：250 Hz，前瞻 0.05 s，刚度增益 8000。
-启动伺服时将控制箱速度倍率设为 100%。
+启动伺服时将控制箱速度倍率设为 {SPEED_OVERRIDE:.0%}。
 伺服启动后保持当前关节角；joint/tcp 不填目标时保持当前值。
 移动时先按速度、加速度生成起停平滑的中间点，再逐点发送，完成后保持终点。
 TCP 平移加速度为 20 mm/s²，姿态角各分量速度为 10°/s、加速度为 10°/s²。

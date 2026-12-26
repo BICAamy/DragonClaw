@@ -16,7 +16,7 @@ import numpy as np
 from .e05 import E05, JOINTS
 from .gripper import Gripper
 from .motion_scene import CameraPool, capture_observation
-from .send_commands import RobotCommands, motion_time, trajectory_points
+from .send_commands import SPEED_OVERRIDE, RobotCommands, motion_time, trajectory_points
 
 HOST = "127.0.0.1"
 PORT = 11005
@@ -180,6 +180,9 @@ def prepare_segments(robot, arm, job, names, *, start_tol=START_TOL_DEG):
         start = paths[name][-1]
         start_tol = START_TOL_DEG
 
+    # 整个动作只在开始前设置一次，段间保留现场调整的倍率。
+    robot.request("SetOverride", 0, SPEED_OVERRIDE)
+
     def run(name):
         points = connect_start(arm, read_joints(robot), paths[name])
         return run_segment(robot, points, job[name]["dt_s"])
@@ -283,6 +286,7 @@ def execute_job(robot, arm, job, receiver_ready=confirm_receipt):
     if op == "trajectory":
         trajectory = job["trajectory"]
         points = joint_targets(arm, trajectory, read_joints(robot))
+        robot.request("SetOverride", 0, SPEED_OVERRIDE)
         result = run_segment(robot, points, trajectory["dt_s"])
         if job.get("gripper") is not None:
             gripper.move(**job["gripper"])

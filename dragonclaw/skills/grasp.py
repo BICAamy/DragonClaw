@@ -61,6 +61,11 @@ def select_section(arm, obs, xy, plane, surface, others, cfg, profile):
     half = jaw["pad_width_mm"] / 2
     tip = jaw["total_height_mm"] - arm.grasp[2, 3] * 1000
     h = profile["height_mm"]
+    # 宽度差在一个像素内时优先靠近中段，避免轮廓轻微变化就换一档抓取点。
+    camera = obs["T_base_color"]
+    middle = np.r_[center, center @ plane[:2] + plane[2] + h / 2]
+    depth_mm = (middle - camera[:3, 3] * 1000) @ camera[:3, 2]
+    pixel_mm = depth_mm / min(obs["color_K"].diagonal()[:2])
     z = max(h / 2, tip + cfg["table_gap_mm"])
     if h < z - jaw["pad_height_mm"] / 2 + 1:
         raise ValueError("夹持段太薄，指尖留出桌面间隙后接触垫无法夹住")
@@ -84,7 +89,7 @@ def select_section(arm, obs, xy, plane, surface, others, cfg, profile):
         table_z = plane[0] * x + plane[1] * y + plane[2]
         position = math.ceil(np.interp(opening, jaw["opening_mm"], [0, 500, 1000]))
         goal = [float(x), float(y), float(table_z + z), 180, 0, rz]
-        score = abs(offset) / length + abs(visual - width) / width
+        score = abs(offset) / length + max(0, abs(visual - width) - pixel_mm) / width
         candidates.append((score, goal, position, float(width)))
 
     # E05-Pro 在零位时两臂向上伸直。用肩轴到腕心的长度筛选抓取段，避开够不到的中点。

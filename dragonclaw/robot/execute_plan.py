@@ -15,7 +15,7 @@ from .e05 import E05
 from .gripper import Gripper
 from .ora_model import OUTPUT, ROBOT, TOOL
 from .ora_plan import verify_trajectory
-from .send_commands import RobotCommands
+from .send_commands import SPEED_OVERRIDE, RobotCommands
 
 
 def download(run):
@@ -54,6 +54,7 @@ def execute(robot, points, dt):
         raise ValueError("需要已初始化、静止且空载的夹爪")
     if robot_state(robot)[0] or not np.allclose(read_joints(robot), points[0], atol=0.001, rtol=0):
         raise ValueError("机械臂未静止在轨迹起点，请重新采集场景并规划")
+    robot.request("SetOverride", 0, SPEED_OVERRIDE)
     drained, reached, actual = stream(robot, points, dt)
     arm = E05()
     start, end = (arm.frames(np.radians(q))[TOOL] for q in (points[0], actual))

@@ -19,11 +19,11 @@ def contact_pixels(obs, box, outline, plane, *, mask=None):
     seed = np.zeros_like(above)
     seed[outline[:, 1] - y1, outline[:, 0] - x1] = True
     seed &= above
+    mm = np.rint(depth * 1000)
 
     # 640×480 下只补轮廓边缘 4 px 内、深度差不超过 3 mm 的点。
     if mask is None and seed.any():
         distance, nearest = distance_transform_edt(~seed, return_indices=True)
-        mm = np.rint(depth * 1000)
         above &= (distance <= 4) & (np.abs(mm - mm[tuple(nearest)]) <= 3)
     elif mask is not None:
         above &= np.asarray(mask, bool)[y1:y2, x1:x2]
@@ -34,5 +34,13 @@ def contact_pixels(obs, box, outline, plane, *, mask=None):
     # 保留与轮廓内至少两个实测点连通的区域，避免跨过空洞吞入邻物。
     count, labels = cv2.connectedComponents(above.astype(np.uint8), connectivity=4)
     hits = np.bincount(labels[seed], minlength=count)
-    v, u = np.nonzero(hits[labels] >= 2)
+    connected = hits[labels] >= 2
+    # 深度空洞会割断轮廓。孤点仅在 3 px 内有两个轮廓内的点与它相差 ≤1 mm 时归回器械。
+    support = connected & seed
+    target = connected.copy()
+    for y, x in zip(*np.nonzero(seed & ~connected)):
+        patch = np.s_[max(0, y - 3):y + 4, max(0, x - 3):x + 4]
+        same = np.abs(mm[patch] - mm[y, x]) <= 1
+        target[y, x] = np.count_nonzero(support[patch] & same) >= 2
+    v, u = np.nonzero(target)
     return np.column_stack((u + x1, v + y1))
