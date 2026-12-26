@@ -4,8 +4,9 @@ import json
 
 import numpy as np
 
-from .locate import color_rays, fit_plane, points_in_base
+from .locate import fit_plane, points_in_base
 from .observe import observe
+from .table import project_to_plane
 from ..robot.ora_model import OUTPUT
 
 
@@ -42,16 +43,7 @@ def register_zone(name, *, view="wrist", observation=None, bbox=None):
     # 像素坐标表示像素中心，半开框的外边界在两像素中心之间。
     corners = np.array([[x1, y1], [x2, y1], [x2, y2], [x1, y2]]) - 0.5
     uv = np.vstack([corners.mean(axis=0), corners])
-    rays = color_rays(obs["color_K"], obs["color_coeffs"], obs["color_distortion_model"], uv)
-    base = obs["T_base_color"]
-    origin = base[:3, 3] * 1000
-    directions = rays @ base[:3, :3].T
-    a, b, c = plane
-    normal = np.array([-a, -b, 1])
-    distance = (c - origin @ normal) / (directions @ normal)
-    if not np.all(np.isfinite(distance) & (distance > 0)):
-        raise ValueError("放置区超出可见桌面，请重新框选")
-    points = origin + distance[:, None] * directions
+    points = project_to_plane(obs, uv, plane)
 
     zone = {
         "name": name, "scene": str(obs["scene"]), "bbox": [x1, y1, x2, y2],

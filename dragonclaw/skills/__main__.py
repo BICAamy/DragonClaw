@@ -8,6 +8,7 @@ import numpy as np
 
 from . import grasp, handover, inspect, load_observation, locate, observe, place, register_zone, teach
 from .stations import NAMES
+from .table import read_table, register_table
 from ..robot.gripper import GripperState, show_state
 from ..robot.ora_plan import add_target_args
 
@@ -30,19 +31,41 @@ def target_source(args, subject="一件器械"):
     return {"view": args.view, "observation": obs, "bbox": args.bbox}
 
 
+def run_table(args):
+    result = register_table(load_observation(args.scene) if args.scene else None)
+    print(f"已登记桌面，识别到 {result['corners']} 个角点，重投影误差 {result['rms_px']:.3f} px")
+
+
+def instrument_source(args):
+    table = read_table() if args.table else None
+    return {**target_source(args), "table": table}
+
+
 def run_locate(args):
-    target = locate(args.object_id, **target_source(args))
-    print(f"目标 {target['object_id']}  Base 表面位置（mm）", *target["base_xyz_mm"])
-    yaw = target["yaw_deg"]
-    print("长轴方向", f"{yaw}°" if yaw is not None else "不明显")
-    print(f"可见长 × 宽 {target['length_mm']} × {target['width_mm']} mm，表面高出桌面 {target['height_mm']} mm")
-    print(f"有效点 {target['point_count']}，距轮廓中心 {target['center_offset_mm']} mm，"
-          f"局部 Z 离散度 {target['local_z_mad_mm']} mm")
+    target = locate(args.object_id, **instrument_source(args), rgb_only=args.rgb_only)
+    source = target["source"]
+    print("目标", target["object_id"])
+    if source == "rgb":
+        print("RGB 图像位置（像素）", *target["pixel"])
+        yaw = target["image_yaw_deg"]
+        print(f"图像长轴 {yaw}°" if yaw is not None else "图像长轴不明显")
+        print(f"轮廓长 × 宽 {target['length_px']} × {target['width_px']} px。加 --table 可估计 Base 位置")
+    else:
+        if target["base_xyz_mm"] is not None:
+            print("Base 实测表面点（mm）", *target["base_xyz_mm"])
+            print(f"高出桌面 {target['height_mm']} mm，有效点 {target['point_count']}，"
+                  f"距中心 {target['center_offset_mm']} mm，局部 Z 离散度 {target['local_z_mad_mm']} mm")
+        if source != "depth":
+            print("RGB 桌面投影中心 Base XY 估计（mm）", *target["center_xy_mm"])
+        yaw = target["yaw_deg"]
+        label = "实测" if source == "depth" else "桌面投影估计"
+        angle = f"{yaw}°" if yaw is not None else "不明显"
+        print(f"{label}长轴 {angle}，长 × 宽 {target['length_mm']} × {target['width_mm']} mm")
     print("保存目录", Path(target["scene"]).parent)
 
 
 def run_grasp(args):
-    result = grasp(args.object_id, **target_source(args), class_id=args.class_id, plan_only=args.plan_only)
+    result = grasp(args.object_id, **instrument_source(args), class_id=args.class_id, plan_only=args.plan_only)
     if args.plan_only:
         print("仅规划，未下发运动")
     else:
@@ -126,15 +149,22 @@ def main():
     add_target_args(camera, required=False)
     camera.set_defaults(run=run_observe)
 
+    board = commands.add_parser("table", help="用腕部 RGB 拍摄平铺的 7×5 ChArUco 板，登记桌面")
+    board.add_argument("--scene", type=Path, help="读取已保存的观察目录或 scene.npz")
+    board.set_defaults(run=run_table)
+
     target = commands.add_parser("locate", help="框选器械并定位，机械臂保持原位")
     target.add_argument("object_id", help="器械实例编号，例如 tool1")
     add_source_args(target)
+    target.add_argument("--rgb-only", action="store_true", help="只用彩色轮廓，忽略深度值")
     target.set_defaults(run=run_locate)
 
     pick = commands.add_parser("grasp", help="抓取平放的器械并上提",
                                description="默认执行真实抓取。加 --plan-only 只规划。")
     pick.add_argument("object_id", help="器械实例编号，例如 tool1")
     add_source_args(pick)
+    for command in (target, pick):
+        command.add_argument("--table", action="store_true", help="使用 table 命令登记的桌面")
     pick.add_argument("--class-id", help="D1 器械类别编号 01～16")
     pick.add_argument("--plan-only", action="store_true", help="只规划，不下发动作")
     pick.set_defaults(run=run_grasp)

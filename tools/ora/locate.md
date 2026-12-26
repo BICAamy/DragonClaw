@@ -1,50 +1,59 @@
 # Step 4.4 第二批　器械定位
 
+按[观察与通信](observe.md)启动 Mac 服务并登录服务器。以下命令都在服务器项目根目录运行，机械臂保持原位。
+
 ## 1　拍摄并画框
 
-按[第一批第 1、2 步](observe.md)启动 Mac 服务并登录服务器。把一件器械平放在桌上，画面里留出周围的桌面。
-
-在服务器运行，机械臂保持原位。
+把一件器械平放在桌上，周围留出空白桌面。
 
 ```bash
-../ora-runtime/ORA/.venv/bin/python -m dragonclaw.skills locate tool1
+py=../ora-runtime/ORA/.venv/bin/python
+"$py" -m dragonclaw.skills locate tool1
 ```
 
-Mac 会弹出刚拍的彩色图。**拖框圈住整件器械，按回车确认**，按 C 取消。`tool1` 是你给这件实物起的编号，另一件可用 `tool2`。
+在 Mac 彩色图里贴着整件器械画框，按回车。程序用彩色轮廓找回断开的杆身，深度点足够时直接测量三维位置。深度只剩局部时，用轮廓估计长轴。
 
-## 2　看结果
+## 2　近拍看不到桌面深度时，登记一次桌面
 
-打开终端打印的服务器目录。看 `located.png`，黄框是选择范围，绿色是参与定位的点，红点是选中的器械表面位置。先看红点是否落在器械上、绿色是否覆盖杆身。
+把腕部标定用的 **7×5 ChArUco 纸板（格长 20 mm）** 平铺在器械所在的台面，画面里看清整块板。纸下不要垫文件夹，否则记录的是文件夹顶面的高度。
 
-| `locations.json` 字段 | 含义 |
+```bash
+"$py" -m dragonclaw.skills table
+```
+
+看到“已登记桌面”后拿走板，放上器械。腕部相机可以随机械臂换视角。桌面与机械臂底座的相对位置变化后重新登记。
+
+```bash
+"$py" -m dragonclaw.skills locate tool1 --table
+```
+
+`--table` 读取 `data/ora/e05_pro/table.json`。想单独看彩色图的定位效果，再加 `--rgb-only`。同一画面可加 `--scene data/observations/wrist_时间戳` 复用照片与画框。
+
+## 3　看结果
+
+`located.png` 中，蓝色是彩色轮廓，绿色是实测点，红点是选中的实测表面点。没有实测点时用黄点标出轮廓中部。
+
+| `locations.json` 的 `source` | 能读出什么 |
 |---|---|
-| `base_xyz_mm` | 红点在机械臂基座下的 X、Y、Z，单位 mm。[抓取技能](grasp.md)会结合杆身宽度和桌面高度另算夹持中心 |
-| `yaw_deg` | 长轴在 Base XY 平面内从 +X 向 +Y 的角度，范围 0° 到 180°，首尾等价。方向不明显时为空 |
-| `length_mm`、`width_mm`、`height_mm` | 可见部分的长和宽、红点高出桌面的距离 |
-| `center_offset_mm` | 红点到可见轮廓中心的水平距离。中心缺深度时会选附近的实测点 |
-| `local_z_mad_mm` | 红点周围的高度波动。实际定位误差要用针尖测量 |
+| `depth` | Base 实测表面点 `base_xyz_mm`、长轴方向和可见长宽 |
+| `rgb_depth` | 局部实测表面点。中心、长轴和长宽由彩色轮廓投影到桌面估计 |
+| `rgb_plane` | 只有桌面投影，`center_xy_mm` 是估计中心，表面 XYZ 和高度为空 |
+| `rgb` | 只有图像像素和方向，登记桌面后加 `--table` 可估计 Base XY |
 
-同一次拍摄中，每件器械的结果按编号保存在 `locations.json`。`located.png` 显示最近一次定位。
+`yaw_deg` 是 Base 平面内从 +X 向 +Y 的长轴角度，首尾相差 180° 等价。`image_yaw_deg` 是图像中从向右往下量的角度。长轴不明显时角度为空。
 
-## 3　复用已有照片
-
-在服务器把 `wrist_时间戳` 换成实际目录名，四个数字换成 `rgb.png` 上的左上角和右下角像素坐标，右下角不含在框内。此命令直接读取原图、深度和当时的相机位姿。
-
-```bash
-../ora-runtime/ORA/.venv/bin/python -m dragonclaw.skills locate tool2 \
-  --scene data/observations/wrist_时间戳 --bbox 120 100 450 310
-```
+桌面投影适合平放的薄器械。方头越高、相机越斜，投影偏差越大。[抓取](grasp.md)根据实测点另选夹持位置。
 
 ## 模块 A 接口
 
-用同一帧图像做识别和定位。将检测结果按实例编号组织，`bbox` 使用彩色图像素坐标，`class_probs` 保留识别概率。有分割结果时可加与彩色图同尺寸的布尔数组 `mask`。
+`bbox` 是彩色图左上角和右下角的像素坐标，右下角不含在框内。手动指定时加 `--bbox X1 Y1 X2 Y2`。模块 A 提供同尺寸的布尔掩码 `mask` 时优先用它，没有时从框内提取轮廓。
 
 ```python
-from dragonclaw.skills import locate, observe
+from dragonclaw.skills import locate, observe, read_table
 
 obs = observe("wrist")
-# bbox 和 class_probs 来自模块 A 对 obs["rgb"] 的识别结果
-detections = {"tool1": {"bbox": bbox, "class_probs": class_probs}}
-target = locate("tool1", observation=obs, detections=detections)
-print(target["base_xyz_mm"], target["yaw_deg"])
+# bbox、mask 和 class_probs 来自模块 A 对 obs["rgb"] 的识别结果
+detections = {"tool1": {"bbox": bbox, "mask": mask, "class_probs": class_probs}}
+target = locate("tool1", observation=obs, detections=detections, table=read_table())
+print(target["source"], target["base_xyz_mm"], target["center_xy_mm"], target["yaw_deg"])
 ```

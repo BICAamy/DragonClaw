@@ -6,7 +6,7 @@ import math
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from .locate import locate_points, points_in_base
+from .locate import locate_points, points_in_base, span
 from ..robot import bridge, ora_plan
 from ..robot.cartesian import vertical
 from ..robot.contact import check_vertical, finger_clearance
@@ -51,7 +51,7 @@ def select_section(arm, obs, target, points, others, cfg, profile):
     if yaw is None:
         raise ValueError("器械长轴不明显，请框住可夹持的直杆或手柄")
     rz = downward_yaw(yaw, jaw["jaw_angle_deg"], obs["T_base_grasp"])
-    _, xyz, height = points
+    uv, xyz, height = points
     angle = np.radians(yaw)
     axis = np.array([np.cos(angle), np.sin(angle)])
     side = np.array([-axis[1], axis[0]])
@@ -65,6 +65,9 @@ def select_section(arm, obs, target, points, others, cfg, profile):
     for offset in np.arange(-steps, steps + 1) * half:
         strip = np.abs(along - offset) <= half
         if strip.sum() < 6 or np.ptp(along[strip]) < half:
+            continue
+        # 单列深度点只有长度，无法测出两指之间的宽度。
+        if span(uv[strip])[0] < 1:
             continue
         lo, hi = np.percentile(across[strip], [1, 99])
         width = hi - lo
@@ -98,10 +101,12 @@ def select_section(arm, obs, target, points, others, cfg, profile):
 
 
 def grasp(object_id, *, view="wrist", observation=None, bbox=None, detections=None,
-          class_id=None, plan_only=False):
+          table=None, class_id=None, plan_only=False):
     """框选或按模块 A 的实例 ID 抓取。plan_only=True 只规划，不向 Mac 下发运动。"""
     obs, target, points = locate_points(object_id, view=view, observation=observation,
-                                         bbox=bbox, detections=detections)
+                                         bbox=bbox, detections=detections, table=table)
+    if target["source"] != "depth":
+        raise ValueError("已定位彩色轮廓，抓取还需要实测杆身和夹持处的宽度、高度，请拉开拍摄距离后重拍")
     if not obs["gripper_initialized"] or obs["gripper_status"] != 1:
         raise ValueError("抓取需要已初始化、空载且静止的夹爪")
     arm = E05()

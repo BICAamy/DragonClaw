@@ -23,6 +23,8 @@ CUDA_VISIBLE_DEVICES=0 ../ora-runtime/ORA/.venv/bin/python -m dragonclaw.skills 
 
 在 Mac 框住整件器械，按回车。服务器打印抓取中心、开口和夹持力，检查接近、下降、上提三段轨迹。**这条命令不运动。** 想复用[第二批](locate.md)的框，在命令末尾加 `--scene data/observations/wrist_时间戳`。
 
+已用标定板[登记桌面](locate.md)时，规划和执行均可加 `--table`。这样框外没有桌面深度也能测量器械高度。抓取使用实测杆身和夹持截面，只有轮廓估计时请拉开拍摄距离重拍。
+
 ## 3　执行抓取
 
 机械臂已使能，人员离开运动范围后，在服务器运行。**重新画框并按回车，规划通过后真机会直接运动。**
