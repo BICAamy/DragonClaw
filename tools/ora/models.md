@@ -30,13 +30,15 @@ DEEPSEEK_API_KEY: ''
 
 ### 离线
 
-另开一个服务器终端。第一条脚本安装独立环境并下载 [Qwen 权重](https://huggingface.co/Qwen/Qwen3.8-27B-FP8/tree/main)（约 30.9 GB），只需执行一次。第二条启动服务，保持窗口打开。
+另开一个服务器终端。第一条脚本安装独立环境并从[魔搭下载 Qwen 权重](https://modelscope.cn/models/Qwen/Qwen3.8-27B-FP8/summary)（约 30.9 GB），只需执行一次。第二条启动服务，保持窗口打开。
 
 ```bash
 cd /home/ubuntu/LSL/DragonClaw
 bash tools/ora/setup_vllm.sh
 bash tools/ora/serve_vllm.sh
 ```
+
+如果已装好 vLLM，只需运行 `bash tools/ora/download_qwen.sh` 补下权重。看到 `Snapshot ready at` 后再启动服务。
 
 - 环境在 `/home/ubuntu/LSL/conda_envs/vllm`，权重在 `/home/ubuntu/LSL/models/Qwen3.8-27B-FP8`。
 - [vLLM 双卡部署](https://recipes.vllm.ai/Qwen/Qwen3.8-27B)使用 GPU 0、1，服务地址为 `http://127.0.0.1:8000/v1`。后续 ORA 运动规划可用 GPU 2。
