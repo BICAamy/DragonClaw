@@ -1,0 +1,15 @@
+# 在服务器运行 python -m dragonclaw.agent register 后生效。只填写密钥变量名。
+dc-online:
+  model: gpt-6.3-astra
+  endpoint: https://api.openai.com/v1
+  api_key_env: OPENAI_API_KEY
+
+dc-deepseek:
+  model: deepseek-flash
+  endpoint: https://api.deepseek.com
+  api_key_env: DEEPSEEK_API_KEY
+
+dc-local:
+  model: dc-local
+  endpoint: http://127.0.0.1:8000/v1
+  context_window_tokens: 32768
