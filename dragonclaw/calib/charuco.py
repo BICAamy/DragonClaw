@@ -3,7 +3,7 @@
     python -m dragonclaw.calib.charuco board                       生成腕部标定板
     python -m dragonclaw.calib.charuco board-global                生成全局标定板
     sudo "$(which python)" -m dragonclaw.calib.charuco wrist --serial 252222300139   腕部 D455
-    sudo "$(which python)" -m dragonclaw.calib.charuco global      全局 D457
+    sudo "$(which python)" -m dragonclaw.calib.charuco global --serial 262522300430  全局 D455
 
 单独接入要标定的相机，或加 --serial 指定序列号。
 按键：空格 保存一组 | S 求解并保存 | V 打印 0 号角点在基座下的坐标 | Esc 退出

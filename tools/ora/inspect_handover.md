@@ -62,7 +62,7 @@ py=../ora-runtime/ORA/.venv/bin/python
 ## 后续接口
 
 - **模块 A**　服务器调用 `inspect(recognizer=recognize, expected_class_id="06")`，或在 `inspect` 命令后加 `--recognizer 模块名:函数名 --class-id 06`。函数 `recognize(rgb, serial, host_time_ns)` 返回[定位时用的检测结果](locate.md#模块-a-接口)。检测框需覆盖手中器械过半的可见投影点。结果保留 `class_probs`，概率最高的类别与期望类别一致时为 `matched`，不符时为 `mismatch`，此时暂停交接。省略期望类别时沿用抓取记录。
-- **全局相机**　D457 标定后用 `inspect(view="global", recognizer=recognize)` 从外部复核。
+- **全局相机**　D455 标定后用 `inspect(view="global", recognizer=recognize)` 从外部复核。
 - **接稳传感器**　Mac 端用 `bridge.main(receiver_ready=wait_for_grip)` 启动服务。`wait_for_grip(object_id)` 等待本次接稳信号，返回 `True` 松爪，返回 `False` 保持夹持。
 
 服务器将每次结果写入 `data/ora/e05_pro/plans/时间戳/` 下的 `inspect.json` 或 `handover.json`。

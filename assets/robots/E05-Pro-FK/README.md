@@ -40,7 +40,7 @@ cd /home/ubuntu/LSL/DragonClaw
 
 1. 在 Mac 运行 `python -m dragonclaw.robot.read_state --limits`，读取控制箱的位置、速度、加速度和加加速度上限。此命令只读。
 2. 用卡尺测全闭、半开、全开时的内距，填入 [opening_mm](../../../configs/e05_pro.yaml)。核实指尖朝向、安装厚度和腕部支架尺寸。
-3. 固定并标定[腕部 D455](../../../docs/calibration/腕部相机标定步骤.md) 和[全局 D457](../../../docs/calibration/全局相机标定步骤.md)，将 [calib.yaml](../../../configs/calib.yaml) 同步到服务器。程序分别读取 `wrist.T_flange_wrist` 和 `global.T_base_global`。未标定腕部相机时，模型只含机械臂和夹爪。
+3. 固定并标定[腕部 D455](../../../docs/calibration/腕部相机标定步骤.md) 和[全局 D455](../../../docs/calibration/全局相机标定步骤.md)，将 [calib.yaml](../../../configs/calib.yaml) 同步到服务器。程序分别读取 `wrist.T_flange_wrist` 和 `global.T_base_global`。未标定腕部相机时，模型只含机械臂和夹爪。
 
 ## 模型依据
 

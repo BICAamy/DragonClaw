@@ -62,7 +62,7 @@ class CameraPool:
         if view not in ("wrist", "global"):
             raise ValueError("相机应为 wrist 或 global")
         if view not in self.calib:
-            camera = "腕部 D455" if view == "wrist" else "全局 D457"
+            camera = "腕部相机" if view == "wrist" else "全局相机"
             raise ValueError(f"请先标定{camera}，再采集图像")
         return self.calib[view]["serial"]
 

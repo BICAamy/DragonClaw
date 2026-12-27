@@ -1,10 +1,9 @@
-# 腕部 D455 和全局 D457 收发测试
+# 双 D455 收发测试
 
 - `rs_receive`：开启彩色和深度流，打印帧字段、像素字节和设备元数据。
 - `rs_send`：读取相机参数，写入一个参数，再读回确认。
 
-- [腕部 D455](../../docs/correspondence/D455.md) 装上机械臂前也能测试收发。
-- [全局 D457](../../docs/correspondence/D457.md) 首次单独连接，切到 USB 模式，按下方命令读取序列号。
+两台 [D455](../../docs/correspondence/D455.md) 可以同时接入 Mac。腕部用 `252222300139`，全局用 `262522300430`。
 
 ## 1. 编译
 
@@ -18,16 +17,16 @@ cmake --build tools/realsense/build --parallel 2
 
 ## 2. 收数据
 
-关闭 RealSense Viewer。两台相机在 USB 模式下都可能显示为 D455。第一次请分开连接，分别记下腕部和全局相机的 `serial`。
+退出 RealSense Viewer，停止正在占用相机的 bridge。按 `serial` 区分相机。
 
 ```bash
 sudo ./tools/realsense/build/rs_receive --list
 ```
 
-把第一行的 `实际序列号` 换成刚才读到的数字，读取 3 组帧。
+读取全局相机的 3 组帧。测腕部时改用上面的腕部序列号。
 
 ```bash
-SN=实际序列号
+SN=262522300430
 sudo ./tools/realsense/build/rs_receive "$SN" 3
 ```
 

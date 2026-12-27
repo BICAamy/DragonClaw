@@ -56,7 +56,7 @@ CUDA_VISIBLE_DEVICES=0 ../ora-runtime/ORA/.venv/bin/python -m dragonclaw.robot.o
 
 服务器通过 [RealSense 深度到彩色相机的外参](https://github.com/realsenseai/librealsense/blob/master/include/librealsense2/h/rs_sensor.h#L107-L111)和手眼标定，将深度点换到 Base 下，逐点检查自碰撞及可见障碍物。相机盲区和无效深度区仍是未知区域。
 
-完成[全局 D457 标定](../../docs/calibration/全局相机标定步骤.md)并同步 `configs/calib.yaml` 后，可在 Mac 的采集命令末尾加 `--cameras global` 仅用全局相机。两台均已标定时，加 `--cameras wrist global` 使用双视角。
+完成[全局 D455 标定](../../docs/calibration/全局相机标定步骤.md)并同步 `configs/calib.yaml` 后，可在 Mac 的采集命令末尾加 `--cameras global` 仅用全局相机。两台均已标定时，加 `--cameras wrist global` 使用双视角。
 
 当前按[项目配置](../../configs/e05_pro.yaml)要求整段不超过 60 s，抓取中心终点误差不超过 2 mm、1°。这是模型计算误差，实物到位精度需单独测量。
 

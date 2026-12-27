@@ -1,6 +1,6 @@
-# Step 4.4 第一批　腕部观察
+# Step 4.4 第一批　腕部和全局观察
 
-把最新的 `dragonclaw/` 和 `configs/` 同步到服务器。Mac 接好 D455 和控制箱，关闭占用相机的 Viewer。
+Mac 接好相机和控制箱，退出 RealSense Viewer。完成[全局标定](../../docs/calibration/全局相机标定步骤.md)后，把更新的 `configs/calib.yaml` 同步到服务器，重启 Mac 的 `bridge`。
 
 ## 1　在 Mac 启动服务
 
@@ -21,15 +21,17 @@ bash tools/ora/connect.sh
 
 脚本用 SSH 别名 `5090` 登录，进入服务器的 DragonClaw 目录。后面的命令都在这个窗口运行。
 
-## 3　原位拍一张
+## 3　原位拍照
 
 ```bash
-../ora-runtime/ORA/.venv/bin/python -m dragonclaw.skills observe wrist
+py=../ora-runtime/ORA/.venv/bin/python
+"$py" -m dragonclaw.skills observe wrist
+"$py" -m dragonclaw.skills observe global
 ```
 
-这条命令只拍照、读状态。终端会打印相机序列号、有效深度比例、关节角、抓取中心、夹爪状态和保存目录。再运行一次就能拍下一张。
+两条命令先后拍照，只读状态，期间保持机械臂和场景静止。腕部应显示 `252222300139`，全局应显示 `262522300430`。单独测试一个视角时只运行对应的命令。
 
-每次拍摄在服务器 `data/observations/wrist_时间戳/` 下保存四个文件。
+每次拍摄在服务器 `data/observations/wrist_时间戳/` 或 `data/observations/global_时间戳/` 下保存四个文件。
 
 | 文件 | 用途 |
 |---|---|
@@ -38,7 +40,13 @@ bash tools/ora/connect.sh
 | `state.json` | 帧号、时间戳、相机参数、关节角、TCP 位姿和夹爪状态 |
 | `scene.npz` | 完整采集包，含原始深度，可直接给 `ora_plan --scene` 使用 |
 
-## 4　换个位置再拍
+已启动[本地 Qwen 服务](models.md)时，可用两张新图测试决策。模型只返回技能调用。
+
+```bash
+"$py" -m dragonclaw.agent propose --provider-profile dc-local --wrist latest --global latest
+```
+
+## 4　换个位置再拍（腕部）
 
 **这条命令会让真机运动。** 机械臂已使能、夹爪已初始化且空载，确认上方有空间后运行。抓取中心沿基座 +Z 抬高 10 mm，朝向不变。
 
@@ -61,6 +69,6 @@ depth_m = obs["aligned_depth_m"]
 print(depth_m[240, 320])  # 彩色图中心像素的深度，单位 m
 ```
 
-模块 A 可直接取 `rgb`、`serial` 和 `host_time_ns`。定位使用 `color_K`、`color_coeffs` 和 `T_base_color`。变换矩阵的平移单位为米。D457 标定后同步配置并重启服务，用 `observe("global")` 拍摄。
+模块 A 可直接取 `rgb`、`serial` 和 `host_time_ns`。定位使用 `color_K`、`color_coeffs` 和 `T_base_color`。变换矩阵的平移单位为米。全局视角用 `observe("global")` 拍摄。
 
 下一步使用 [locate 定位器械](locate.md)。
