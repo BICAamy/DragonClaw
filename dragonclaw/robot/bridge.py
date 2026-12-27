@@ -83,21 +83,19 @@ def wait_buffer(command, sent):
     raise error(f"{stage}超时，控制箱状态 {blocked}，索引 {index}，已收 {count} 点，Mac 已发 {sent} 点")
 
 
-def check_restart(robot, start):
+def idle_joints(robot):
     if robot_state(robot) != (0, 1) or int(robot.request("ReadCurFSM", 0, show=False)[0]) != 33:
         raise RuntimeError("首批未收到，机械臂未停稳待机，取消重装")
-    error = read_joints(robot) - start
-    if np.max(np.abs(error)) > START_TOL_DEG + 1e-9:
-        raise RuntimeError(f"首批未收到，关节已偏离起点（°）{error.round(4)}，取消重装")
+    return read_joints(robot)
 
 
-def stream(robot, points, dt):
-    """从启动伺服计时，返回缓冲区取空、关节持续到位的时刻及停稳后的关节角。"""
+def run_segment(robot, planned, dt, *, arm=None):
+    """每次装载都从原规划生成衔接点，按实际执行的点数计时。"""
     def command(name, *fields):
         return robot.request(name, 0, *fields, show=False)
 
-    duration = (len(points) - 1) * dt
-    goal = np.array(points[-1])
+    points = connect_start(arm, read_joints(robot), planned) if arm is not None else planned
+    goal = np.array(planned[-1])
     command("InitServoEsJ")
     sent = 0
     started = None
@@ -109,8 +107,8 @@ def stream(robot, points, dt):
             except EmptyBatchError:
                 if reloaded or started is not None or sent > BATCH_SIZE:
                     raise
-                check_restart(robot, points[0])
-                print("控制箱首批收点持续为零，重新初始化并从第 0 点装载一次", flush=True)
+                points = connect_start(arm or E05(), idle_joints(robot), planned)
+                print(f"首批收点为零，已按当前关节角重新衔接，共 {len(points)} 点", flush=True)
                 command("InitServoEsJ")
                 sent = 0
                 reloaded = True
@@ -139,8 +137,9 @@ def stream(robot, points, dt):
             elif started is None:
                 if not sent:
                     raise RuntimeError("控制箱暂不接受 ServoEsJ 点位")
-                if reloaded:
-                    check_restart(robot, points[0])
+                if reloaded and not np.allclose(idle_joints(robot), points[0], atol=START_TOL_DEG + 1e-9, rtol=0):
+                    raise RuntimeError("重装期间机械臂位置发生变化，未启动伺服")
+                duration = (len(points) - 1) * dt
                 started = time.monotonic()
                 command("StartServoEsJ", dt, 0.05)
 
@@ -166,15 +165,25 @@ def stream(robot, points, dt):
             command("GrpStop")
 
     deadline = time.monotonic() + 2
-    # GrpStop 后还要等控制箱从停止中回到 StandBy，才可初始化下一段。
-    while robot_state(robot)[0] or int(command("ReadCurFSM")[0]) != 33:
+    # GrpStop 后等下一个状态周期，再确认已到位且回到 StandBy。
+    time.sleep(POLL_S)
+    while robot_state(robot) != (0, 1) or int(command("ReadCurFSM")[0]) != 33:
         if time.monotonic() >= deadline:
             raise TimeoutError("控制箱尚未回到待机状态")
         time.sleep(POLL_S)
     actual = read_joints(robot)
     if not np.allclose(actual, goal, atol=JOINT_TOL_DEG, rtol=0):
         raise RuntimeError(f"停稳后未到达轨迹终点，实测减目标（°）{(actual - goal).round(4)}")
-    return drained, reached, actual
+    return {
+        "count": len(points), "joints_deg": actual.tolist(), "drained_s": drained,
+        "period_ms": dt * 1000, "elapsed_s": reached,
+    }
+
+
+def stream(robot, points, dt):
+    """供单段轨迹执行器读取取空时间、到位时间和实测关节角。"""
+    result = run_segment(robot, points, dt)
+    return result["drained_s"], result["elapsed_s"], np.array(result["joints_deg"])
 
 
 def send_json(file, message):
@@ -190,21 +199,13 @@ def receive_json(file):
     return json.loads(data)
 
 
-def run_segment(robot, points, dt):
-    drained, elapsed, actual = stream(robot, points, dt)
-    return {
-        "count": len(points), "joints_deg": actual.tolist(), "drained_s": drained,
-        "period_ms": dt * 1000, "elapsed_s": elapsed,
-    }
-
-
 def connect_start(arm, actual, points):
     """用五次曲线消除停稳偏差，随后按原样执行规划点。"""
     distance = float(np.max(np.abs(actual - points[0])))
     if distance < 1e-9:
         return points
-    if distance > JOINT_TOL_DEG + START_TOL_DEG:
-        raise ValueError("实测关节角偏离下一段起点")
+    if distance > JOINT_TOL_DEG + START_TOL_DEG + 1e-9:
+        raise ValueError(f"实测关节角偏离规划起点 {distance:.4f}°")
     plan = arm.config["planning"]
     duration = motion_time(distance, plan["speed_deg_s"], plan["acceleration_deg_s2"])
     duration = max(duration, (60 * distance / plan["jerk_deg_s3"]) ** (1 / 3))
@@ -227,8 +228,7 @@ def prepare_segments(robot, arm, job, names, *, start_tol=START_TOL_DEG):
 
     def run(name):
         try:
-            points = connect_start(arm, read_joints(robot), paths[name])
-            return run_segment(robot, points, job[name]["dt_s"])
+            return run_segment(robot, paths[name], job[name]["dt_s"], arm=arm)
         except (ValueError, RuntimeError, OSError) as error:
             label = {"approach": "接近", "descent": "下降", "lift": "上提", "carry": "搬运", "retreat": "撤回"}
             raise RuntimeError(f"{label[name]}段，{error}") from error

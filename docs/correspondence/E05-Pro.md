@@ -554,7 +554,7 @@ WriteHoldingRegisters,0,1,6,259,1,500,;
 
 例如 2811 个点分 6 批上传。每段初始化后，Mac 等 50 ms 再查询，确认缓冲区已清空且可写才发第一批。每批发完后每隔 25 ms 查询一次。剩余点数 = 累计收点数 − 下一点索引。
 
-若首批发出后连续 20 次都回复 `0,0,0`，Mac 确认机械臂仍在起点待机后，重新初始化，从第 0 点装载一次。已收过部分点、已启动伺服或重装仍失败时，不再重发。
+若首批发出后连续 20 次都回复 `0,0,0`，Mac 重新读取停稳后的关节角，生成衔接到原轨迹的平滑过渡点，再从第 0 点重装一次。后续按实际装载点数计时。
 
 两个时间都从发送 `StartServoEsJ` 开始计时。剩余点数为 0 时记录缓冲区取空时间。Mac 用 [`ReadRobotState`](https://docs.huayan-robotics.com/robotdocs/communication_protocol/state/readrobotstate.html) 读取到位标志，用 `ReadActPos` 对照轨迹末点。到位标志为 1 且六个关节各自误差 ≤ 0.05° 时，记下持续满足条件的起始时间。每段结束后，等 [`ReadCurFSM`](https://docs.huayan-robotics.com/robotdocs/communication_protocol/state/readcurfsm.html) 返回 33（待机），再复核关节角并进入下一段。
 

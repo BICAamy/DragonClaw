@@ -174,7 +174,7 @@ class BridgeTests(unittest.TestCase):
         missing = [[], empty, []] + [empty] * 20
         for replies, expected, pushes in [
             (missing + [idle, [33], q] + missing, TimeoutError, 2),
-            (missing + [idle, [33], [1] * 6], RuntimeError, 1),
+            (missing + [idle, [33], [1] * 6], ValueError, 1),
             (missing + [idle, [27]], RuntimeError, 1),
             ([[], empty, [], [0, 0, 10]] + [empty] * 19, TimeoutError, 1),
             ([[], empty, [], [0, 0, 500], []] + [empty] * 20, TimeoutError, 2),
@@ -186,6 +186,31 @@ class BridgeTests(unittest.TestCase):
             names = [c.args[0] for c in robot.request.call_args_list]
             self.assertEqual(names.count("PushServoEsJ"), pushes)
             self.assertNotIn("StartServoEsJ", names)
+
+    def test_reload_replaces_old_ramp_with_measured_start(self):
+        arm = E05()
+        q = np.array([-16.1153, -84.2148, 12.3414, 0, 83.4438, 51.4647])
+        actual = np.array([-16.116, -84.215, 12.341, .001, 83.444, 51.464])
+        first = actual - [-.004, -.005, -.004, 0, 0, -.001]
+        path = [q.tolist()] * 1877
+        expected = bridge.connect_start(arm, actual, path)
+        n = len(expected)
+        idle, empty = [0, 1] + [0] * 10 + [1], [0, 0, 0]
+        robot = Mock()
+        robot.request.side_effect = [
+            first, [], empty, [], *([empty] * 20), idle, [33], actual,
+            [], empty, [], [0, 0, 500], [], [0, 0, 1000], [], [0, 0, 1500], [], [0, 0, n],
+            idle, [33], actual, [], [0, n, n], idle, q, [], idle, [33], q,
+        ]
+        with patch.object(bridge.time, "sleep"), redirect_stdout(StringIO()), \
+                patch.object(bridge.time, "monotonic", side_effect=[0, 2, (n - 1) * .004, 8]):
+            result = bridge.run_segment(robot, path, .004, arm=arm)
+        pushes = [c.args for c in robot.request.call_args_list if c.args[0] == "PushServoEsJ"]
+        rows = np.vstack([np.array(c[3:], float).reshape(-1, 7) for c in pushes[1:]])
+        self.assertEqual(result["count"], n)
+        np.testing.assert_array_equal(rows[:, 0], np.arange(n))
+        np.testing.assert_allclose(rows[0, 1:], actual)
+        np.testing.assert_allclose(rows[:, 1:], expected, atol=1e-9)
 
     def test_refill_only_when_buffer_has_room(self):
         robot = Mock()

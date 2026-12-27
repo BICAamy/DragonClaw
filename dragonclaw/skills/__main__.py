@@ -159,7 +159,7 @@ def main():
     pick.add_argument("--plan-only", action="store_true", help="只规划，不下发动作")
     pick.set_defaults(run=run_grasp)
 
-    area = commands.add_parser("zone", help="框选桌面并登记放置区，机械臂保持原位")
+    area = commands.add_parser("zone", help="在已登记的桌面上框选放置区，机械臂保持原位")
     area.add_argument("zone", help="放置区名称，例如 tray")
     add_source_args(area)
     area.set_defaults(run=run_zone)
