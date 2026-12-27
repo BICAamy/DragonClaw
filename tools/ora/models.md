@@ -17,12 +17,14 @@ py=../ora-runtime/ORA/.venv/bin/python
 
 ### 在线
 
-沿用 ORA 环境，无需下载模型。已有同名环境变量时可跳过。否则选一条命令，按提示粘贴密钥，ORA 默认保存在服务器用户目录的 `~/.config/ora/pi-auth.json`。
+在 VS Code 的服务器窗口打开 `configs/api_keys.yaml`，把要用的密钥填在引号内，保存后下次调用自动生效。
 
-```bash
-../ora-runtime/bin/ora providers key DEEPSEEK_API_KEY --no-test
-../ora-runtime/bin/ora providers key OPENAI_API_KEY --no-test
+```yaml
+OPENAI_API_KEY: ''
+DEEPSEEK_API_KEY: ''
 ```
+
+`register` 首次生成空文件，重复运行会保留已填内容。Git 忽略这个文件，Mac 上填写的值不会随 `git pull` 同步。读取顺序为环境变量 → 本地文件 → ORA 已保存的密钥。
 
 `dc-deepseek` 选 [DeepSeek Flash](https://api-docs.deepseek.com/zh-cn/guides/vision)，`dc-online` 选 [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra)。在线测试会把所选图片、指令、历史反馈和识别结果发给对应服务。
 

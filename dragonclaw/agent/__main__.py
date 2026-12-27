@@ -6,7 +6,7 @@ from pathlib import Path
 
 import httpx
 
-from .models import PROFILES, ROOT, propose, register
+from .models import KEY_FILE, PROFILES, ROOT, propose, register
 from .skills import gateway, observation_feedback
 
 
@@ -36,6 +36,7 @@ def main():
 
     if args.command == "register":
         print("ORA 配置", register())
+        print("在线模型密钥文件", KEY_FILE)
         print("模型", ", ".join(PROFILES))
         print("技能", ", ".join(t["function"]["name"] for t in gateway().definitions()))
         return

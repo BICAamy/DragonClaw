@@ -8,8 +8,13 @@ if [ ! -x "$env_dir/bin/python" ]; then
 fi
 
 export UV_HTTP_TIMEOUT=600 UV_HTTP_RETRIES=5 HF_HUB_DOWNLOAD_TIMEOUT=600
-uv pip install --python "$env_dir/bin/python" --torch-backend=cu130 'vllm==0.36.0'
+echo "1/2 安装 vLLM 0.36.0 和 CUDA 13.0 依赖"
+# Linux 的 PyPI 版 torch 已包含 CUDA 依赖。cu130 专用源缺少所需的音频和视觉包。
+unset UV_TORCH_BACKEND
+uv pip install --python "$env_dir/bin/python" \
+    --index-url https://pypi.tuna.tsinghua.edu.cn/simple 'vllm==0.36.0'
 
+echo "2/2 下载 Qwen3.8-27B-FP8 权重"
 "$env_dir/bin/python" - "$root/models/Qwen3.8-27B-FP8" <<'PY'
 import sys
 from huggingface_hub import snapshot_download

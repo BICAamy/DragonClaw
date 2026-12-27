@@ -13,6 +13,7 @@ from ora.agent.providers.openai_compatible import OpenAICompatibleProvider
 from .skills import gateway, validate_call
 
 ROOT = Path(__file__).resolve().parents[2]
+KEY_FILE = ROOT / "configs/api_keys.yaml"
 PROFILES = yaml.safe_load((ROOT / "configs/providers.yaml").read_text())
 SYSTEM = (
     "你是 DragonClaw 的器械助手。根据任务、图像和历史反馈选择下一步，只调用一个工具。"
@@ -21,11 +22,33 @@ SYSTEM = (
 
 
 def register():
+    if not KEY_FILE.exists():
+        KEY_FILE.touch(mode=0o600, exist_ok=False)
+        keys = {p["api_key_env"]: "" for p in PROFILES.values() if "api_key_env" in p}
+        KEY_FILE.write_text(yaml.safe_dump(keys, sort_keys=False))
     for name, settings in PROFILES.items():
         profile = user_store.new_profile(name, protocol="openai_compatible",
                                          supports_images=True, **settings)
         user_store.save_profile(name, profile)
     return user_store.profiles_path()
+
+
+def api_key(profile):
+    variable = profile["api_key_env"]
+    if key := os.getenv(variable):
+        return key
+    if profile["endpoint_transport"] == "loopback_http_v1":
+        return user_store.stored_keys().get(variable) or "dc-loopback-no-auth"
+    keys = {}
+    if KEY_FILE.is_file():
+        try:
+            keys = yaml.safe_load(KEY_FILE.read_text()) or {}
+        except yaml.YAMLError:
+            raise ValueError(f"请检查 {KEY_FILE} 的 YAML 格式") from None
+    key = keys.get(variable) or user_store.stored_keys().get(variable)
+    if not key:
+        raise ValueError(f"请在 {KEY_FILE} 填写 {variable}")
+    return key
 
 
 def image_url(path):
@@ -80,12 +103,7 @@ def propose(profile_id, instruction, *, wrist, global_image=None, history=None, 
     profile = user_store.user_profiles().get(profile_id)
     if not profile:
         raise ValueError("请先运行 python -m dragonclaw.agent register")
-    variable = profile["api_key_env"]
-    key = os.getenv(variable) or user_store.stored_keys().get(variable)
-    if profile["endpoint_transport"] == "loopback_http_v1":
-        key = key or "dc-loopback-no-auth"
-    if not key:
-        raise ValueError(f"请设置 {variable} 或运行 ../ora-runtime/bin/ora providers key {variable} --no-test")
+    key = api_key(profile)
 
     task = {"任务": instruction, "历史反馈": history or [], "识别结果": detections or {}}
     inputs = [(json.dumps(task, ensure_ascii=False), None)]
