@@ -294,7 +294,7 @@ def execute_place(robot, arm, gripper, job):
 
 
 def confirm_receipt(object_id):
-    """在 Mac 收到本次接稳信号。无交互终端时保持夹持。"""
+    """在运行 handover 的服务器终端确认接稳。"""
     if not sys.stdin.isatty():
         return False
     import termios
@@ -306,7 +306,7 @@ def confirm_receipt(object_id):
         return False
 
 
-def execute_job(robot, arm, job, receiver_ready=confirm_receipt):
+def execute_job(robot, arm, job, receiver_ready=None):
     """Mac 收完整段轨迹后核对起点，执行完再回报实测状态。"""
     op = job.get("op", "trajectory")
     gripper = Gripper(robot)
@@ -347,7 +347,7 @@ def execute_job(robot, arm, job, receiver_ready=confirm_receipt):
 
         if target.shape != (6,) or not at_target():
             raise ValueError("关节角已偏离交接位")
-        ready = receiver_ready(job["object_id"]) is True
+        ready = receiver_ready is not None and receiver_ready(job["object_id"]) is True
         state = gripper.read_state(show=False)
         if state.initialized and state.status in (1, 3):
             status = "dropped"
@@ -395,10 +395,14 @@ def select_bbox(rgb):
     return [x, y, x + w, y + h]
 
 
-def serve_once(listener, robot: RobotCommands, cameras=None, arm=None, receiver_ready=confirm_receipt):
+def serve_once(listener, robot: RobotCommands, cameras=None, arm=None, receiver_ready=None):
     """一次请求一个连接。图像以无损 NPZ 紧跟在 JSON 长度字段后。"""
     conn, _ = listener.accept()
     with suppress(ConnectionError), conn, conn.makefile("rwb") as file:
+        def ask_server(object_id):
+            send_json(file, {"confirm_receipt": object_id})
+            return receive_json(file)["receiver_ready"]
+
         try:
             job = receive_json(file)
             op = job.get("op", "trajectory")
@@ -410,7 +414,7 @@ def serve_once(listener, robot: RobotCommands, cameras=None, arm=None, receiver_
                 packet = BytesIO()
                 np.savez_compressed(packet, **data)
             elif op in ("state", "trajectory", "grasp", "place", "carry", "handover"):
-                result = execute_job(robot, arm or E05(), job, receiver_ready)
+                result = execute_job(robot, arm or E05(), job, receiver_ready or ask_server)
             else:
                 raise ValueError(f"未知操作 {op}")
         except (KeyError, ValueError, TypeError, RuntimeError, OSError, EOFError, ImportError) as exc:
@@ -434,6 +438,9 @@ def request(job, port=None):
         with conn.makefile("rwb") as file:
             send_json(file, job)
             reply = receive_json(file)
+            if job.get("op") == "handover" and reply.get("confirm_receipt") == job["object_id"]:
+                send_json(file, {"receiver_ready": confirm_receipt(job["object_id"])})
+                reply = receive_json(file)
             if "error" in reply:
                 raise ValueError(reply["error"])
             if "bytes" in reply:
@@ -490,7 +497,7 @@ def submit_handover(object_id, joints_deg, gripper, port=None):
                     "gripper": gripper}, port)
 
 
-def main(receiver_ready=confirm_receipt):
+def main(receiver_ready=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ip", default="192.168.0.10", help="E05-Pro 控制箱 IP")
     args = parser.parse_args()

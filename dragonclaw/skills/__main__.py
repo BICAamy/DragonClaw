@@ -181,7 +181,7 @@ def main():
     check.add_argument("--recognizer", type=recognizer, metavar="MODULE:FUNCTION", help="模块 A 的识别函数")
     check.set_defaults(run=run_inspect)
 
-    give = commands.add_parser("handover", help="持物到交接位，在 Mac 确认接稳后松爪")
+    give = commands.add_parser("handover", help="持物到交接位，在当前终端确认接稳后松爪")
     add_carry_args(give)
     give.add_argument("--from-inspect", help="只规划时从该检查记录的终点出发")
     give.set_defaults(run=run_handover)

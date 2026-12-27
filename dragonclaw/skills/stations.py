@@ -98,7 +98,7 @@ def inspect(view="wrist", *, recognizer=None, expected_class_id=None, plan_only=
 
 
 def handover(*, plan_only=False, grasp_id=None, from_inspect=None):
-    """到交接位保持夹持，等待 Mac 的接稳信号。from_inspect 仅用于串联两次预览。"""
+    """到交接位保持夹持，等待服务器终端确认或接稳传感器信号。"""
     start = None
     if from_inspect is not None:
         if not plan_only or grasp_id is not None:
@@ -114,7 +114,6 @@ def handover(*, plan_only=False, grasp_id=None, from_inspect=None):
     if result["status"] != "holding":
         return result
 
-    print("已到交接位，请在 Mac 的 bridge 终端确认接稳", flush=True)
     command = {"position": 1000, "speed": record["command"]["speed"]}
     result.update(bridge.submit_handover(record["object_id"], result["joints_deg"], command))
     return save_result(path, dict(result, command=command))
