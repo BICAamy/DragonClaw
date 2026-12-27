@@ -11,5 +11,5 @@ dc-deepseek:
 
 dc-local:
   model: dc-local
-  endpoint: http://127.0.0.1:8000/v1
+  endpoint: http://127.0.0.1:18005/v1
   context_window_tokens: 32768

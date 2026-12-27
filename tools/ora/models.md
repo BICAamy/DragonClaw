@@ -41,7 +41,8 @@ bash tools/ora/serve_vllm.sh
 如果已装好 vLLM，只需运行 `bash tools/ora/download_qwen.sh` 补下权重。看到 `Snapshot ready at` 后再启动服务。
 
 - 环境在 `/home/ubuntu/LSL/conda_envs/vllm`，权重在 `/home/ubuntu/LSL/models/Qwen3.8-27B-FP8`。
-- [vLLM 双卡部署](https://recipes.vllm.ai/Qwen/Qwen3.8-27B)使用 GPU 0、1，服务地址为 `http://127.0.0.1:8000/v1`。后续 ORA 运动规划可用 GPU 2。
+- [vLLM 双卡部署](https://recipes.vllm.ai/Qwen/Qwen3.8-27B)使用 GPU 0、1，服务地址为 `http://127.0.0.1:18005/v1`。后续 ORA 运动规划可用 GPU 2。
+- 遇到 `Address already in use` 时，只需在 [providers.yaml](../../configs/providers.yaml) 修改 `dc-local` 的端口，重跑第 1 步的 `register` 更新 Agent 地址，再运行 `bash tools/ora/serve_vllm.sh`。
 - 服务启动后，回到第一个终端选 `dc-local`。即使 `ora providers` 显示未填写 `ORA_DC_LOCAL_API_KEY`，本地服务仍可直接使用。
 
 ## 3　看模型选了哪个技能
